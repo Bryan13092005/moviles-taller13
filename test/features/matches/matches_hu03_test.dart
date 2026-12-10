@@ -121,6 +121,71 @@ void main() {
       expect(match.startTimeUtc, DateTime.utc(2026, 12, 10, 20, 0));
     });
 
+    test('normaliza URLs de escudos con prefijo de país del endpoint GET /matches/{match_id}', () async {
+      final client = DioClient(apiKeyProvider: () => 'test_key');
+      client.dio.httpClientAdapter = _StubAdapter(
+        (_) async => ResponseBody.fromString(
+          '''
+          {
+            "success": true,
+            "data": {
+              "match_id": 3736308145,
+              "match_date": "2026-12-10 17:45:00",
+              "date_unix": 1796924700,
+              "status": "complete",
+              "status_localized": "Finished",
+              "game_week": 6,
+              "league": {
+                "league_id": 46,
+                "league_name": "UEFA Europa League",
+                "country": "Europe",
+                "league_image": "https://footballdata.io/img/league/europe-uefa-europa-league.png"
+              },
+              "home_team": {
+                "team_id": 374,
+                "team_name": "Olympique de Marseille",
+                "seo_slug": "olympique-de-marseille",
+                "team_logo": "https://footballdata.io/img/team/france-olympique-de-marseille.png",
+                "country": "France"
+              },
+              "away_team": {
+                "team_id": 251,
+                "team_name": "Real Club Celta de Vigo",
+                "seo_slug": "real-club-celta-de-vigo",
+                "team_logo": "https://footballdata.io/img/team/spain-real-club-celta-de-vigo.png",
+                "country": "Spain"
+              },
+              "score": {"home": 1, "away": 1},
+              "venue": {"name": "Stade Vélodrome"}
+            }
+          }
+          ''',
+          200,
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+          },
+        ),
+      );
+
+      final useCase = GetMatchDetail(
+        MatchesRepositoryImpl(MatchesRemoteDatasourceImpl(client)),
+      );
+      final match = await useCase('3736308145');
+
+      expect(
+        match.homeTeamLogo,
+        'https://footballdata.io/img/team/olympique-de-marseille.png',
+      );
+      expect(
+        match.awayTeamLogo,
+        'https://footballdata.io/img/team/real-club-celta-de-vigo.png',
+      );
+      expect(
+        match.leagueLogo,
+        'https://footballdata.io/img/league/europe-uefa-europa-league.png',
+      );
+    });
+
     test('propaga ServerException ante HTTP 404 en GET /matches/{match_id}', () async {
       final client = DioClient(apiKeyProvider: () => 'test_key');
       client.dio.httpClientAdapter = _StubAdapter(

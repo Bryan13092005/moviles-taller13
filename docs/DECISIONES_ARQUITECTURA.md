@@ -196,8 +196,8 @@ El proyecto implementa **Clean Architecture** con **Vertical Slicing por feature
 
 #### 2. `GET /matches/{match_id}` (diferencias clave frente al listado)
 - `data` es el objeto directo del partido (sin envoltorio `data.matches`).
-- `league` usa `league_name` (ej. `"Premier League"`) en lugar de `competition_name`.
-- `home_team` / `away_team` incluyen `team_name` y `full_name`.
+- `league` usa `league_name` (ej. `"Premier League"`) y `league_image` en lugar de `competition_name` / `image`.
+- `home_team` / `away_team` incluyen `team_name`, `full_name`, `seo_slug` y `country`. **Nota importante:** este endpoint devuelve `team_logo` con el país antepuesto (ej. `/img/team/france-olympique-de-marseille.png`, que responde HTTP 404), mientras que la imagen real está alojada en `/img/team/{seo_slug}.png` (HTTP 200). `MatchModel` normaliza automáticamente esta URL usando `seo_slug`/`country` y `MatchCard` pasa además la URL del listado como `fallbackLogoUrl` a `MatchDetailPage` / `TeamLogo`.
 - `venue` usa `name` (ej. `"Stadium of Light (Sunderland)"`) en lugar de `stadium_name`.
 - Incluye campos extendidos adicionales (`stats`, `lineups`, `bench`, `head_to_head`, `xg`, `form`, `odds`, `probabilities`).
 

@@ -131,29 +131,25 @@ class MatchModel extends MatchEntity {
       if (json['away'] is String) json['away'],
     ]) ?? 'Por definir';
 
-    final homeTeamLogo = _firstValidImageUrl(<dynamic>[
-      homeTeamMap?['team_logo'],
-      homeTeamMap?['logo'],
-      homeTeamMap?['crest'],
-      homeTeamMap?['image'],
-      homeTeamMap?['badge'],
-      json['home_team_logo'],
-      json['homeTeamLogo'],
-      json['home_logo'],
-      json['homeLogo'],
-    ]);
+    final homeTeamLogo = _resolveTeamLogoUrl(
+      teamMap: homeTeamMap,
+      fallbackCandidates: <dynamic>[
+        json['home_team_logo'],
+        json['homeTeamLogo'],
+        json['home_logo'],
+        json['homeLogo'],
+      ],
+    );
 
-    final awayTeamLogo = _firstValidImageUrl(<dynamic>[
-      awayTeamMap?['team_logo'],
-      awayTeamMap?['logo'],
-      awayTeamMap?['crest'],
-      awayTeamMap?['image'],
-      awayTeamMap?['badge'],
-      json['away_team_logo'],
-      json['awayTeamLogo'],
-      json['away_logo'],
-      json['awayLogo'],
-    ]);
+    final awayTeamLogo = _resolveTeamLogoUrl(
+      teamMap: awayTeamMap,
+      fallbackCandidates: <dynamic>[
+        json['away_team_logo'],
+        json['awayTeamLogo'],
+        json['away_logo'],
+        json['awayLogo'],
+      ],
+    );
 
     final leagueLogo = _firstValidImageUrl(<dynamic>[
       leagueMap?['image'],
@@ -281,6 +277,79 @@ class MatchModel extends MatchEntity {
       }
     }
     return null;
+  }
+
+  static String? _resolveTeamLogoUrl({
+    required Map<String, dynamic>? teamMap,
+    required List<dynamic> fallbackCandidates,
+  }) {
+    final rawUrl = _firstValidImageUrl(<dynamic>[
+      teamMap?['team_logo'],
+      teamMap?['logo'],
+      teamMap?['crest'],
+      teamMap?['image'],
+      teamMap?['badge'],
+      ...fallbackCandidates,
+    ]);
+    if (rawUrl == null) {
+      return null;
+    }
+
+    return _normalizeFootballDataTeamLogoUrl(
+      rawUrl: rawUrl,
+      seoSlug: _firstNonEmptyString(<dynamic>[teamMap?['seo_slug']]),
+      country: _firstNonEmptyString(<dynamic>[teamMap?['country']]),
+    );
+  }
+
+  /// Corrige un bug conocido del endpoint `GET /matches/{match_id}` de
+  /// Footballdata.io v1, donde `team_logo` antepone el país al nombre del
+  /// archivo (p. ej. `france-olympique-de-marseille.png`, que devuelve HTTP 404)
+  /// mientras el recurso real se sirve en `/img/team/{seo_slug}.png` (HTTP 200).
+  static String _normalizeFootballDataTeamLogoUrl({
+    required String rawUrl,
+    String? seoSlug,
+    String? country,
+  }) {
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null ||
+        !uri.host.toLowerCase().endsWith('footballdata.io') ||
+        !uri.path.startsWith('/img/team/')) {
+      return rawUrl;
+    }
+
+    final fileName = uri.path.substring('/img/team/'.length);
+    if (fileName.isEmpty) {
+      return rawUrl;
+    }
+
+    final dotIndex = fileName.lastIndexOf('.');
+    final extension = dotIndex > 0 ? fileName.substring(dotIndex) : '.png';
+
+    final normalizedSlug = seoSlug?.trim().toLowerCase();
+    if (normalizedSlug != null &&
+        normalizedSlug.isNotEmpty &&
+        fileName.toLowerCase().endsWith('-$normalizedSlug$extension')) {
+      return uri
+          .replace(path: '/img/team/$normalizedSlug$extension')
+          .toString();
+    }
+
+    final normalizedCountry = country
+        ?.trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    if (normalizedCountry != null &&
+        normalizedCountry.isNotEmpty &&
+        fileName.toLowerCase().startsWith('$normalizedCountry-')) {
+      final strippedFileName = fileName.substring(normalizedCountry.length + 1);
+      if (strippedFileName.isNotEmpty) {
+        return uri.replace(path: '/img/team/$strippedFileName').toString();
+      }
+    }
+
+    return rawUrl;
   }
 
   static String? _firstValidImageUrl(List<dynamic> candidates) {

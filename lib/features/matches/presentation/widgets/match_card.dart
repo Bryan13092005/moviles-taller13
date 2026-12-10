@@ -50,6 +50,9 @@ class MatchCard extends StatelessWidget {
                   builder: (_) => MatchDetailPage(
                     matchId: match.id,
                     getMatchDetail: getMatchDetail,
+                    fallbackHomeTeamLogo: match.homeTeamLogo,
+                    fallbackAwayTeamLogo: match.awayTeamLogo,
+                    fallbackLeagueLogo: match.leagueLogo,
                   ),
                 ),
               );

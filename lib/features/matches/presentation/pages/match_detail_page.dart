@@ -16,6 +16,9 @@ class MatchDetailPage extends StatefulWidget {
     super.key,
     required this.matchId,
     this.getMatchDetail,
+    this.fallbackHomeTeamLogo,
+    this.fallbackAwayTeamLogo,
+    this.fallbackLeagueLogo,
   });
 
   /// Identificador único del partido a consultar.
@@ -24,6 +27,12 @@ class MatchDetailPage extends StatefulWidget {
   /// Caso de uso opcional inyectado; si se omite, se instancia la cadena
   /// estándar respaldada por [DioClient].
   final GetMatchDetail? getMatchDetail;
+
+  /// URLs de respaldo provenientes del listado por si el detalle omite o
+  /// reporta una ruta de escudo inválida.
+  final String? fallbackHomeTeamLogo;
+  final String? fallbackAwayTeamLogo;
+  final String? fallbackLeagueLogo;
 
   @override
   State<MatchDetailPage> createState() => _MatchDetailPageState();
@@ -119,7 +128,12 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
 
           return RefreshIndicator(
             onRefresh: _onRefresh,
-            child: _MatchDetailContent(match: match),
+            child: _MatchDetailContent(
+              match: match,
+              fallbackHomeTeamLogo: widget.fallbackHomeTeamLogo,
+              fallbackAwayTeamLogo: widget.fallbackAwayTeamLogo,
+              fallbackLeagueLogo: widget.fallbackLeagueLogo,
+            ),
           );
         },
       ),
@@ -128,9 +142,17 @@ class _MatchDetailPageState extends State<MatchDetailPage> {
 }
 
 class _MatchDetailContent extends StatelessWidget {
-  const _MatchDetailContent({required this.match});
+  const _MatchDetailContent({
+    required this.match,
+    this.fallbackHomeTeamLogo,
+    this.fallbackAwayTeamLogo,
+    this.fallbackLeagueLogo,
+  });
 
   final MatchEntity match;
+  final String? fallbackHomeTeamLogo;
+  final String? fallbackAwayTeamLogo;
+  final String? fallbackLeagueLogo;
 
   @override
   Widget build(BuildContext context) {
@@ -140,15 +162,17 @@ class _MatchDetailContent extends StatelessWidget {
     final countryName = match.countryName.trim();
     final round = match.round?.trim();
     final venue = match.venue?.trim();
+    final effectiveLeagueLogo = match.leagueLogo ?? fallbackLeagueLogo;
 
     final infoRows = <Widget>[
       _DetailInfoRow(
         key: const Key('match_detail_league'),
         icon: Icons.emoji_events_outlined,
-        leading: match.leagueLogo != null
+        leading: effectiveLeagueLogo != null
             ? TeamLogo(
                 key: const Key('match_detail_league_logo'),
-                logoUrl: match.leagueLogo,
+                logoUrl: effectiveLeagueLogo,
+                fallbackLogoUrl: fallbackLeagueLogo,
                 teamName: match.leagueName,
                 size: 24,
                 fallbackIcon: Icons.emoji_events_outlined,
@@ -245,6 +269,7 @@ class _MatchDetailContent extends StatelessWidget {
                           TeamLogo(
                             key: const Key('match_detail_home_logo'),
                             logoUrl: match.homeTeamLogo,
+                            fallbackLogoUrl: fallbackHomeTeamLogo,
                             teamName: match.homeTeam,
                             size: 56,
                           ),
@@ -297,6 +322,7 @@ class _MatchDetailContent extends StatelessWidget {
                           TeamLogo(
                             key: const Key('match_detail_away_logo'),
                             logoUrl: match.awayTeamLogo,
+                            fallbackLogoUrl: fallbackAwayTeamLogo,
                             teamName: match.awayTeam,
                             size: 56,
                           ),
