@@ -5,7 +5,9 @@ import 'package:football_matches_app/features/matches/presentation/widgets/match
 import 'package:material_ui/material_ui.dart';
 
 /// Pantalla principal (`Home`) que consulta automáticamente los partidos
-/// programados para el día actual y los agrupa visualmente por liga.
+/// programados para la fecha seleccionada (por defecto el día actual), permite
+/// cambiar de fecha mediante `showDatePicker` (±30 días) y agrupa los partidos
+/// visualmente por liga.
 class MatchesPage extends StatefulWidget {
   const MatchesPage({
     super.key,
@@ -24,11 +26,14 @@ class MatchesPage extends StatefulWidget {
 }
 
 class _MatchesPageState extends State<MatchesPage> {
-  static const String _emptyMatchesMessage =
+  static const String _initialEmptyMatchesMessage =
       'No hay partidos programados para esta fecha';
+  static const String _selectedDateEmptyMatchesMessage =
+      'No hay Partidos Programados en esta fecha';
 
   late DateTime _selectedDate;
   late Future<List<MatchEntity>> _matchesFuture;
+  bool _hasSelectedCustomDate = false;
 
   @override
   void initState() {
@@ -39,6 +44,38 @@ class _MatchesPageState extends State<MatchesPage> {
 
   Future<List<MatchEntity>> _fetchMatches(DateTime date) {
     return widget.getMatchesByDate(date);
+  }
+
+  Future<void> _selectDate() async {
+    final now = DateTime.now();
+    final firstDate = now.subtract(const Duration(days: 30));
+    final lastDate = now.add(const Duration(days: 30));
+
+    final minSelectableDate = DateUtils.dateOnly(firstDate);
+    final maxSelectableDate = DateUtils.dateOnly(lastDate);
+    final selectedDay = DateUtils.dateOnly(_selectedDate);
+    final effectiveInitialDate = selectedDay.isBefore(minSelectableDate)
+        ? minSelectableDate
+        : (selectedDay.isAfter(maxSelectableDate)
+            ? maxSelectableDate
+            : _selectedDate);
+
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: effectiveInitialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
+    );
+
+    if (!mounted || pickedDate == null) {
+      return;
+    }
+
+    setState(() {
+      _selectedDate = pickedDate;
+      _hasSelectedCustomDate = true;
+      _matchesFuture = _fetchMatches(pickedDate);
+    });
   }
 
   void _reloadMatches() {
@@ -87,20 +124,44 @@ class _MatchesPageState extends State<MatchesPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final formattedDate = _formatDate(_selectedDate);
+    final emptyMessage = _hasSelectedCustomDate
+        ? _selectedDateEmptyMatchesMessage
+        : _initialEmptyMatchesMessage;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Football Matches'),
         actions: <Widget>[
           Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: Center(
-              child: Text(
-                formattedDate,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
+            padding: const EdgeInsets.only(right: 12),
+            child: Tooltip(
+              message: 'Seleccionar fecha',
+              child: TextButton.icon(
+                key: const Key('date_selector_button'),
+                onPressed: _selectDate,
+                icon: const Icon(Icons.calendar_today, size: 18),
+                label: Text(
+                  formattedDate,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                style: TextButton.styleFrom(
+                  foregroundColor: colorScheme.primary,
+                  backgroundColor: colorScheme.primaryContainer.withValues(
+                    alpha: 0.45,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
                 ),
               ),
             ),
@@ -128,11 +189,11 @@ class _MatchesPageState extends State<MatchesPage> {
 
           final matches = snapshot.data ?? const <MatchEntity>[];
           if (matches.isEmpty) {
-            return const Center(
+            return Center(
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24),
+                padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Text(
-                  _emptyMatchesMessage,
+                  emptyMessage,
                   textAlign: TextAlign.center,
                 ),
               ),

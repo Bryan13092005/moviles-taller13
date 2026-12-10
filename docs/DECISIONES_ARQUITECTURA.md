@@ -55,11 +55,27 @@ El proyecto implementa **Clean Architecture** con **Vertical Slicing por feature
     3. **`onError`**: imprime en consola mediante `debugPrint` el método, ruta, `statusCode`, `DioExceptionType` y detalle técnico del API; mapea la respuesta al tipo de `AppException` adecuado y la adjunta en `DioException.error`.
   - Método `DioClient.get<T>(...)` y utilitario `DioClient.extractAppException(DioException)` para que los datasources reciban directamente excepciones `AppException` tipadas.
 
-### ADR-04: Bootstrap asíncrono en `main.dart`
+### ADR-04: Bootstrap asíncrono e inyección de dependencias en `main.dart`
 - **Archivo:** `lib/main.dart`
 - **Implementación:**
-  - `WidgetsFlutterBinding.ensureInitialized()` + `await dotenv.load(fileName: '.env')` antes de `runApp(const FootballMatchesApp())`.
-  - `FootballMatchesApp` define el `MaterialApp` base con tema Material 3 y una pantalla placeholder temporal (`_CoreBootstrapPlaceholderPage`) lista para ser sustituida por `MatchesPage` en HU-01.
+  - `WidgetsFlutterBinding.ensureInitialized()` + `await dotenv.load(fileName: '.env')` antes de `runApp(...)`.
+  - Instancia e inyecta la cadena `DioClient` -> `MatchesRemoteDatasourceImpl` -> `MatchesRepositoryImpl` -> `GetMatchesByDate` hacia `FootballMatchesApp` y su pantalla inicial `MatchesPage`.
+
+### ADR-05: Gestión de estado y selección de fecha con `showDatePicker` en `MatchesPage` (HU-01 / HU-02)
+- **Archivo:** `lib/features/matches/presentation/pages/matches_page.dart`
+- **Implementación:**
+  - **Estado persistido en `_MatchesPageState`:**
+    - `_selectedDate` (`DateTime`): inicializada en `initState` con `widget.initialDate ?? DateTime.now()`.
+    - `_matchesFuture` (`Future<List<MatchEntity>>`): almacenada en el estado (`initState`, selección de fecha, reintento y pull-to-refresh) y nunca recreada dentro de `build()` para evitar peticiones duplicadas.
+    - `_hasSelectedCustomDate` (`bool`): indica si el usuario confirmó una fecha mediante el `DatePicker`, manteniendo compatibilidad estricta con el mensaje vacío inicial de HU-01 (`"No hay partidos programados para esta fecha"`) y el mensaje vacío tras selección de fecha de HU-02 (`"No hay Partidos Programados en esta fecha"`).
+  - **Selector en el `AppBar`:** botón interactivo (`TextButton.icon` con `Key('date_selector_button')`, icono `Icons.calendar_today` y fecha formateada `YYYY-MM-DD`) que invoca `_selectDate()`.
+  - **Reglas de `showDatePicker`:**
+    - `firstDate`: `DateTime.now().subtract(const Duration(days: 30))`.
+    - `lastDate`: `DateTime.now().add(const Duration(days: 30))`.
+    - `initialDate`: `_selectedDate` (con resguardo defensivo de acotamiento a `[firstDate, lastDate]` solo si el cambio de día en el reloj dejara una fecha previa fuera de rango).
+  - **Manejo del resultado:**
+    - Si `pickedDate != null`: actualiza `_selectedDate = pickedDate`, marca `_hasSelectedCustomDate = true` y dispara `_matchesFuture = widget.getMatchesByDate(pickedDate)` (`GET /matches/date/{YYYY-MM-DD}`), transitando por los estados de carga, error, partidos agrupados por liga o estado vacío en `FutureBuilder`.
+    - Si `pickedDate == null` (cancelación o cierre del diálogo): retorna inmediatamente sin ejecutar `setState` ni peticiones adicionales a la API, conservando la fecha y lista actuales intactas.
 
 ---
 
@@ -72,7 +88,7 @@ El proyecto implementa **Clean Architecture** con **Vertical Slicing por feature
 ### Endpoints previstos
 | Endpoint | Método | Parámetros | Historia de Usuario | Estado |
 | :--- | :---: | :--- | :--- | :--- |
-| `/matches/date/{date}` | `GET` | `date` (`YYYY-MM-DD`) | HU-01, HU-02 | Pendiente (próximo paso) |
+| `/matches/date/{date}` | `GET` | `date` (`YYYY-MM-DD`) | HU-01, HU-02 | **Implementado** |
 | `/matches/{match_id}` | `GET` | `match_id` | HU-03 | Pendiente |
 
 ### Formato de respuesta exitosa
@@ -120,10 +136,18 @@ El proyecto implementa **Clean Architecture** con **Vertical Slicing por feature
 | Core / Config | `EnvConfig` | `lib/core/config/env_config.dart` | Lectura segura y validada de `FOOTBALL_API_KEY` | Completado |
 | Core / Errors | `AppException`, `ServerException`, `NetworkException`, `RateLimitException`, `AuthException` | `lib/core/errors/exceptions.dart` | Jerarquía tipada de errores (HTTP, mensaje UI y detalle técnico) | Completado |
 | Core / Network | `DioClient` | `lib/core/network/dio_client.dart` | Instancia `Dio`, timeouts 15s, Bearer auth, logging y mapeo de errores | Completado |
-| Bootstrap | `FootballMatchesApp` | `lib/main.dart` | Carga `dotenv.load(fileName: '.env')` previo a `runApp` | Completado |
+| Bootstrap | `FootballMatchesApp` | `lib/main.dart` | Carga `dotenv.load(fileName: '.env')` e inyecta dependencias hacia `MatchesPage` | Completado |
+| Matches / Domain | `MatchEntity` | `lib/features/matches/domain/entities/match_entity.dart` | Entidad de partido con formato local de hora y marcador/`vs` | Completado |
+| Matches / Domain | `MatchesRepository` | `lib/features/matches/domain/repositories/matches_repository.dart` | Contrato abstracto `getMatchesByDate(DateTime date)` | Completado |
+| Matches / Domain | `GetMatchesByDate` | `lib/features/matches/domain/usecases/get_matches_by_date.dart` | Caso de uso para consultar partidos por fecha | Completado |
+| Matches / Data | `MatchModel` | `lib/features/matches/data/models/match_model.dart` | Parseo defensivo de JSON de Footballdata.io a `MatchEntity` | Completado |
+| Matches / Data | `MatchesRemoteDatasourceImpl` | `lib/features/matches/data/datasources/matches_remote_datasource.dart` | Consumo de `GET /matches/date/{YYYY-MM-DD}` mediante `DioClient` | Completado |
+| Matches / Data | `MatchesRepositoryImpl` | `lib/features/matches/data/repositories/matches_repository_impl.dart` | Implementación de `MatchesRepository` conectando el datasource remoto | Completado |
+| Matches / Presentation | `MatchesPage` | `lib/features/matches/presentation/pages/matches_page.dart` | Pantalla principal con `FutureBuilder`, agrupación por liga y selector `showDatePicker` (±30 días) | Completado |
+| Matches / Presentation | `MatchCard` | `lib/features/matches/presentation/widgets/match_card.dart` | Tarjeta de partido con equipos, marcador/`vs`, estado y hora local | Completado |
 | Tests | Core & Smoke Tests | `test/widget_test.dart` | 10 pruebas unitarias/widget de `EnvConfig`, `DioClient` y arranque | Completado |
-
-> *Modelos de dominio y datos del feature `matches` (`MatchEntity`, `MatchModel`) se crearán en la siguiente fase (HU-01).*
+| Tests | HU-01 Tests | `test/features/matches/matches_hu01_test.dart` | Pruebas de dominio, datos y presentación de HU-01 | Completado |
+| Tests | HU-02 Tests | `test/features/matches/matches_hu02_test.dart` | Pruebas de widget para los 4 escenarios del `DatePicker` y manejo de error | Completado |
 
 ---
 
@@ -131,31 +155,15 @@ El proyecto implementa **Clean Architecture** con **Vertical Slicing por feature
 
 | Fase / HU | Descripción | Estado | Validación |
 | :--- | :--- | :--- | :--- |
-| **Fase 0: Core & Configuración** | `pubspec.yaml`, `EnvConfig`, `exceptions.dart`, `dio_client.dart`, `main.dart` | **Completado** | `flutter analyze` (0 issues) y `flutter test` (10/10 OK) |
-| **HU-01** | Consulta automática de partidos del día actual agrupados por liga | Pendiente | Lista para iniciar |
-| **HU-02** | Selección de fecha mediante `DatePicker` con rango dinámico ±30 días | Pendiente | Depende de HU-01 |
-| **HU-03** | Navegación (`Navigator.push`) y detalle completo del partido (`GET /matches/{match_id}`) | Pendiente | Depende de HU-01 |
+| **Fase 0: Core & Configuración** | `pubspec.yaml`, `EnvConfig`, `exceptions.dart`, `dio_client.dart`, `main.dart` | **Completado** | `flutter analyze` (0 issues) y `flutter test` OK |
+| **HU-01** | Consulta automática de partidos del día actual agrupados por liga | **Completado** | `flutter analyze` y `matches_hu01_test.dart` OK |
+| **HU-02** | Selección de fecha mediante `DatePicker` con rango dinámico ±30 días | **Completado** | `flutter analyze` y `matches_hu02_test.dart` OK |
+| **HU-03** | Navegación (`Navigator.push`) y detalle completo del partido (`GET /matches/{match_id}`) | Pendiente | Lista para iniciar |
 
 ---
 
-## 6. Contexto Preparado para HU-01
+## 6. Contexto Preparado para HU-03
 
-Con la capa `core/` validada y estable, la implementación de **HU-01** construirá el primer Vertical Slice dentro de `lib/features/matches/`:
-
-1. **Domain (`lib/features/matches/domain/`)**:
-   - `entities/match_entity.dart`: entidad pura de negocio con campos necesarios para listado y preparada para extenderse/usarse en detalle (`id`, `homeTeam`, `awayTeam`, `homeScore`, `awayScore`, `status`, `kickoffUtc`, `leagueName`, `leagueCountry`, `round`, `venue`).
-   - `repositories/matches_repository.dart`: contrato abstracto con `Future<List<MatchEntity>> getMatchesByDate(String formattedDate)`.
-   - `usecases/get_matches_by_date.dart`: caso de uso invocable que delega en `MatchesRepository`.
-2. **Data (`lib/features/matches/data/`)**:
-   - `models/match_model.dart`: parseo defensivo de JSON a `MatchEntity`, tolerando campos opcionales/nulos (`score`, `round`, `venue`).
-   - `datasources/matches_remote_datasource.dart`: consumo de `GET /matches/date/{date}` usando `DioClient.get(...)`, extrayendo la colección desde `response.data['data']` y propagando `AppException`.
-   - `repositories/matches_repository_impl.dart`: implementación de `MatchesRepository` conectando `MatchesRemoteDatasource`.
-3. **Presentation (`lib/features/matches/presentation/`)**:
-   - `pages/matches_page.dart`: pantalla principal (`Home`) con `FutureBuilder<List<MatchEntity>>` disparado automáticamente con la fecha actual (`YYYY-MM-DD`):
-     - `ConnectionState.waiting` -> `CircularProgressIndicator` centrado.
-     - `snapshot.hasError` -> mensaje amigable desde `AppException.userMessage` (con opción de reintento) manteniendo el log técnico en consola vía `DioClient`.
-     - `data.isEmpty` -> mensaje centrado `"No hay partidos programados para esta fecha"`.
-     - `data.isNotEmpty` -> listado agrupado por liga con equipos, marcador o `vs`, y hora de inicio convertida a hora local (`kickoffUtc.toLocal()`).
-   - `widgets/match_card.dart`: tarjeta reutilizable por encuentro (lista para enlazar `Navigator.push` en HU-03).
-4. **Integración en `lib/main.dart`**:
-   - Reemplazar `_CoreBootstrapPlaceholderPage` por `MatchesPage` inyectando la cadena `DioClient` -> `MatchesRemoteDatasource` -> `MatchesRepositoryImpl` -> `GetMatchesByDate`.
+Con **HU-01** y **HU-02** completadas, `MatchCard` ya expone el callback opcional `onTap` y `MatchEntity` contiene el identificador `id` del encuentro, dejando listo el vertical slice de `matches` para incorporar en **HU-03**:
+1. Extensión de `MatchesRemoteDatasource`, `MatchesRepository` y nuevo caso de uso `GetMatchDetail` consumiendo `GET /matches/{match_id}`.
+2. Nueva pantalla de detalle (`MatchDetailPage`) con `FutureBuilder` y navegación imperativa mediante `Navigator.push` desde `MatchesPage` / `MatchCard`.
