@@ -1,3 +1,4 @@
+import 'package:football_matches_app/core/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Widget reutilizable para mostrar el escudo de un equipo o competición desde
@@ -36,8 +37,6 @@ class TeamLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final primaryUrl = _isValidHttpUrl(logoUrl) ? logoUrl!.trim() : null;
     final secondaryUrl =
         _isValidHttpUrl(fallbackLogoUrl) &&
@@ -47,7 +46,7 @@ class TeamLogo extends StatelessWidget {
 
     final effectiveUrl = primaryUrl ?? secondaryUrl;
     final retryUrl = primaryUrl != null ? secondaryUrl : null;
-    final padding = (size * 0.12).clamp(2.0, 6.0);
+    final padding = (size * 0.14).clamp(3.0, 7.0);
     final imageDimension = size - (padding * 2);
 
     return Semantics(
@@ -58,11 +57,11 @@ class TeamLogo extends StatelessWidget {
         height: size,
         padding: EdgeInsets.all(padding),
         decoration: BoxDecoration(
-          color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+          color: AppColors.abyssSurfaceSecondary,
           shape: BoxShape.circle,
           border: Border.all(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.45),
-            width: 0.8,
+            color: AppColors.cyber.withValues(alpha: 0.28),
+            width: 1,
           ),
         ),
         alignment: Alignment.center,
@@ -73,15 +72,13 @@ class TeamLogo extends StatelessWidget {
                 dimension: imageDimension,
                 fallbackSize: size,
                 fallbackIcon: fallbackIcon,
-                loadingColor: colorScheme.onSurfaceVariant.withValues(
-                  alpha: 0.5,
-                ),
-                errorColor: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                loadingColor: AppColors.cyber.withValues(alpha: 0.50),
+                errorColor: AppColors.cyber.withValues(alpha: 0.78),
               )
             : _FallbackBadge(
                 size: size,
                 icon: fallbackIcon,
-                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                color: AppColors.cyber.withValues(alpha: 0.78),
               ),
       ),
     );
@@ -169,7 +166,7 @@ class _FallbackBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Icon(
       icon,
-      size: (size * 0.56).clamp(12.0, 32.0),
+      size: (size * 0.54).clamp(12.0, 32.0),
       color: color,
     );
   }

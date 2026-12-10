@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart';
 import 'package:football_matches_app/core/errors/exceptions.dart';
+import 'package:football_matches_app/core/theme/app_theme.dart';
 import 'package:football_matches_app/features/matches/domain/entities/match_entity.dart';
 import 'package:football_matches_app/features/matches/domain/usecases/get_match_detail.dart';
 import 'package:football_matches_app/features/matches/domain/usecases/get_matches_by_date.dart';
@@ -59,6 +61,7 @@ class _MatchesPageState extends State<MatchesPage> {
   }
 
   Future<void> _selectDate() async {
+    HapticFeedback.selectionClick();
     final now = DateTime.now();
     final firstDate = now.subtract(const Duration(days: 30));
     final lastDate = now.add(const Duration(days: 30));
@@ -77,12 +80,19 @@ class _MatchesPageState extends State<MatchesPage> {
       initialDate: effectiveInitialDate,
       firstDate: firstDate,
       lastDate: lastDate,
+      builder: (BuildContext context, Widget? child) {
+        return Theme(
+          data: AppTheme.datePickerOverlayTheme(context),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
     );
 
     if (!mounted || pickedDate == null) {
       return;
     }
 
+    HapticFeedback.selectionClick();
     setState(() {
       _selectedDate = pickedDate;
       _hasSelectedCustomDate = true;
@@ -91,6 +101,7 @@ class _MatchesPageState extends State<MatchesPage> {
   }
 
   void _reloadMatches() {
+    HapticFeedback.lightImpact();
     setState(() {
       _matchesFuture = _fetchMatches(_selectedDate);
     });
@@ -162,49 +173,76 @@ class _MatchesPageState extends State<MatchesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final formattedDate = _formatDate(_selectedDate);
     final emptyMessage = _hasSelectedCustomDate
         ? _selectedDateEmptyMatchesMessage
         : _initialEmptyMatchesMessage;
 
     return Scaffold(
+      backgroundColor: AppColors.abyss,
       appBar: AppBar(
-        title: const Text('Football Matches'),
+        backgroundColor: AppColors.abyss,
+        foregroundColor: AppColors.pureWhite,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        titleSpacing: 16,
+        title: Row(
+          children: <Widget>[
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: AppColors.abyssSurfaceSecondary,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(
+                  color: AppColors.cyber.withValues(alpha: 0.45),
+                  width: 1,
+                ),
+              ),
+              alignment: Alignment.center,
+              child: const Icon(
+                Icons.sports_soccer_rounded,
+                size: 17,
+                color: AppColors.cyber,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Flexible(
+              child: Text(
+                'Football Matches',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: AppColors.pureWhite,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                ),
+              ),
+            ),
+          ],
+        ),
         actions: <Widget>[
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: Tooltip(
               message: 'Seleccionar fecha',
-              child: TextButton.icon(
-                key: const Key('date_selector_button'),
+              child: _DateSelectorPill(
+                formattedDate: formattedDate,
+                isCustomDate: _hasSelectedCustomDate,
                 onPressed: _selectDate,
-                icon: const Icon(Icons.calendar_today, size: 18),
-                label: Text(
-                  formattedDate,
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    color: colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                style: TextButton.styleFrom(
-                  foregroundColor: colorScheme.primary,
-                  backgroundColor: colorScheme.primaryContainer.withValues(
-                    alpha: 0.45,
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                ),
               ),
             ),
           ),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(
+            height: 1,
+            color: AppColors.cyber.withValues(alpha: 0.20),
+          ),
+        ),
       ),
       body: FutureBuilder<List<MatchEntity>>(
         future: _matchesFuture,
@@ -214,7 +252,11 @@ class _MatchesPageState extends State<MatchesPage> {
         ) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
-              child: CircularProgressIndicator(),
+              child: CircularProgressIndicator(
+                color: AppColors.volt,
+                backgroundColor: AppColors.abyssSurfaceSecondary,
+                strokeWidth: 3,
+              ),
             );
           }
 
@@ -227,25 +269,19 @@ class _MatchesPageState extends State<MatchesPage> {
 
           final matches = snapshot.data ?? const <MatchEntity>[];
           if (matches.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Text(
-                  emptyMessage,
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            );
+            return _EmptyMatchesView(message: emptyMessage);
           }
 
           final groupedMatches = _groupByLeague(matches);
           final entries = groupedMatches.entries.toList(growable: false);
 
           return RefreshIndicator(
+            color: AppColors.abyss,
+            backgroundColor: AppColors.volt,
             onRefresh: _onRefresh,
             child: ListView.builder(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.only(top: 8, bottom: 24),
+              padding: const EdgeInsets.only(top: 10, bottom: 28),
               itemCount: entries.length,
               itemBuilder: (BuildContext context, int index) {
                 final entry = entries[index];
@@ -274,6 +310,68 @@ class _MatchesPageState extends State<MatchesPage> {
   }
 }
 
+class _DateSelectorPill extends StatelessWidget {
+  const _DateSelectorPill({
+    required this.formattedDate,
+    required this.isCustomDate,
+    required this.onPressed,
+  });
+
+  final String formattedDate;
+  final bool isCustomDate;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextButton(
+      key: const Key('date_selector_button'),
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: AppColors.cyberIce,
+        backgroundColor: AppColors.abyssSurface,
+        minimumSize: const Size(44, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: isCustomDate
+                ? AppColors.volt.withValues(alpha: 0.75)
+                : AppColors.cyber.withValues(alpha: 0.55),
+            width: 1.2,
+          ),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            Icons.calendar_today_rounded,
+            size: 15,
+            color: isCustomDate ? AppColors.volt : AppColors.cyber,
+          ),
+          const SizedBox(width: 7),
+          Text(
+            formattedDate,
+            style: const TextStyle(
+              color: AppColors.pureWhite,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
+              fontFeatures: MatchBroadcastStyle.tabularFigures,
+            ),
+          ),
+          const SizedBox(width: 3),
+          const Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 16,
+            color: AppColors.cyber,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _LeagueMatchesSection extends StatelessWidget {
   const _LeagueMatchesSection({
     required this.leagueName,
@@ -291,30 +389,38 @@ class _LeagueMatchesSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: <Widget>[
               if (leagueLogo != null)
                 TeamLogo(
                   logoUrl: leagueLogo,
                   teamName: leagueName,
-                  size: 28,
+                  size: 30,
                   fallbackIcon: Icons.emoji_events_outlined,
                 )
               else
                 Container(
-                  width: 4,
-                  height: 20,
+                  width: 30,
+                  height: 30,
                   decoration: BoxDecoration(
-                    color: colorScheme.primary,
-                    borderRadius: BorderRadius.circular(2),
+                    color: AppColors.abyssSurfaceSecondary,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: AppColors.cyber.withValues(alpha: 0.35),
+                      width: 1,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.emoji_events_outlined,
+                    size: 16,
+                    color: AppColors.cyber,
                   ),
                 ),
               const SizedBox(width: 10),
@@ -324,34 +430,55 @@ class _LeagueMatchesSection extends StatelessWidget {
                   children: <Widget>[
                     Text(
                       leagueName,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppColors.pureWhite,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.2,
+                        height: 1.2,
                       ),
                     ),
-                    if (countryName.isNotEmpty)
+                    if (countryName.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 2),
                       Text(
                         countryName,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.cyberMuted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),
+              const SizedBox(width: 10),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
-                  vertical: 4,
+                  vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: colorScheme.secondaryContainer.withValues(alpha: 0.7),
+                  color: AppColors.abyssSurfaceSecondary,
                   borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppColors.cyber.withValues(alpha: 0.25),
+                    width: 1,
+                  ),
                 ),
                 child: Text(
                   '${matches.length} ${matches.length == 1 ? 'partido' : 'partidos'}',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colorScheme.onSecondaryContainer,
-                    fontWeight: FontWeight.w600,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: const TextStyle(
+                    color: AppColors.cyberIce,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: MatchBroadcastStyle.tabularFigures,
                   ),
                 ),
               ),
@@ -368,6 +495,67 @@ class _LeagueMatchesSection extends StatelessWidget {
   }
 }
 
+class _EmptyMatchesView extends StatelessWidget {
+  const _EmptyMatchesView({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 360),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+          decoration: BoxDecoration(
+            color: AppColors.abyssSurface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: AppColors.cyber.withValues(alpha: 0.22),
+              width: 1,
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: AppColors.abyssSurfaceSecondary,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AppColors.cyber.withValues(alpha: 0.35),
+                    width: 1.2,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.sports_soccer_outlined,
+                  size: 28,
+                  color: AppColors.cyber,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.cyberIce,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w600,
+                  height: 1.35,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ErrorStateView extends StatelessWidget {
   const _ErrorStateView({
     required this.message,
@@ -379,33 +567,71 @@ class _ErrorStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(
-              Icons.error_outline,
-              size: 48,
-              color: colorScheme.error,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 360),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+          decoration: BoxDecoration(
+            color: AppColors.abyssSurface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: AppColors.cyber.withValues(alpha: 0.30),
+              width: 1,
             ),
-            const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge,
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Reintentar'),
-            ),
-          ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: AppColors.abyssSurfaceSecondary,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AppColors.cyber.withValues(alpha: 0.45),
+                    width: 1.2,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.error_outline_rounded,
+                  size: 28,
+                  color: AppColors.cyber,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.cyberIce,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: onRetry,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.volt,
+                  foregroundColor: AppColors.abyss,
+                  minimumSize: const Size(156, 46),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: const Icon(Icons.refresh_rounded, size: 19),
+                label: const Text(
+                  'Reintentar',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

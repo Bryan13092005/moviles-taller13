@@ -1,5 +1,6 @@
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:football_matches_app/core/network/dio_client.dart';
+import 'package:football_matches_app/core/theme/app_theme.dart';
 import 'package:football_matches_app/features/matches/data/datasources/matches_remote_datasource.dart';
 import 'package:football_matches_app/features/matches/data/repositories/matches_repository_impl.dart';
 import 'package:football_matches_app/features/matches/domain/usecases/get_match_detail.dart';
@@ -48,10 +49,7 @@ class FootballMatchesApp extends StatelessWidget {
     return MaterialApp(
       title: 'Football Matches',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1B5E20)),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.darkTheme,
       home: MatchesPage(
         getMatchesByDate: getMatchesByDate,
         getMatchDetail: getMatchDetail,
