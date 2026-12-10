@@ -11,10 +11,11 @@ class MatchEntity {
     this.homeScore,
     this.awayScore,
     required this.status,
-    required this.startTimeUtc,
+    this.startTimeUtc,
+    bool? hasStartTime,
     this.round,
     this.venue,
-  });
+  }) : _hasStartTime = hasStartTime;
 
   /// Identificador único del partido.
   final String id;
@@ -40,8 +41,13 @@ class MatchEntity {
   /// Estado actual del partido reportado por la API (ej. `NS`, `LIVE`, `FT`).
   final String status;
 
-  /// Fecha y hora de inicio del partido en UTC.
-  final DateTime startTimeUtc;
+  /// Fecha y hora de inicio del partido en UTC (`null` si la API no la incluye).
+  final DateTime? startTimeUtc;
+
+  final bool? _hasStartTime;
+
+  /// Indica si el partido cuenta con hora de inicio válida (no solo fecha).
+  bool get hasStartTime => (_hasStartTime ?? true) && startTimeUtc != null;
 
   /// Jornada o ronda de la competición, si aplica.
   final String? round;
@@ -54,6 +60,7 @@ class MatchEntity {
     'NOT_STARTED',
     'NOT STARTED',
     'SCHEDULED',
+    'INCOMPLETE',
     'TIMED',
     'TBD',
     'UPCOMING',
@@ -89,19 +96,30 @@ class MatchEntity {
   String get scoreOrVs => hasStarted ? '$homeScore - $awayScore' : 'vs';
 
   /// Fecha y hora de inicio convertida a la zona horaria local del dispositivo.
-  DateTime get localStartTime => startTimeUtc.toLocal();
+  DateTime? get localStartTime => startTimeUtc?.toLocal();
 
-  /// Hora de inicio en formato `HH:mm` en hora local del dispositivo.
+  /// Hora de inicio en formato `HH:mm` en hora local del dispositivo, o `'--:--'`
+  /// si la respuesta del servidor no incluye hora válida.
   String get formattedLocalTime {
+    if (!hasStartTime) {
+      return '--:--';
+    }
     final local = localStartTime;
+    if (local == null) {
+      return '--:--';
+    }
     final hour = local.hour.toString().padLeft(2, '0');
     final minute = local.minute.toString().padLeft(2, '0');
     return '$hour:$minute';
   }
 
-  /// Fecha de inicio en formato `YYYY-MM-DD` en hora local del dispositivo.
+  /// Fecha de inicio en formato `YYYY-MM-DD` en hora local del dispositivo, o
+  /// `'--'` si no existe fecha disponible.
   String get formattedLocalDate {
     final local = localStartTime;
+    if (local == null) {
+      return '--';
+    }
     final year = local.year.toString().padLeft(4, '0');
     final month = local.month.toString().padLeft(2, '0');
     final day = local.day.toString().padLeft(2, '0');
@@ -121,6 +139,7 @@ class MatchEntity {
         other.awayScore == awayScore &&
         other.status == status &&
         other.startTimeUtc == startTimeUtc &&
+        other.hasStartTime == hasStartTime &&
         other.round == round &&
         other.venue == venue;
   }
@@ -136,6 +155,7 @@ class MatchEntity {
     awayScore,
     status,
     startTimeUtc,
+    hasStartTime,
     round,
     venue,
   );

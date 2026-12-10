@@ -17,7 +17,9 @@ class _StubAdapter implements HttpClientAdapter {
   _StubAdapter(this._handler);
 
   final Future<ResponseBody> Function(RequestOptions options) _handler;
-  RequestOptions? lastRequestOptions;
+  final List<RequestOptions> requests = <RequestOptions>[];
+  RequestOptions? get lastRequestOptions =>
+      requests.isEmpty ? null : requests.last;
 
   @override
   Future<ResponseBody> fetch(
@@ -25,7 +27,7 @@ class _StubAdapter implements HttpClientAdapter {
     Stream<List<int>>? requestStream,
     Future<void>? cancelFuture,
   ) {
-    lastRequestOptions = options;
+    requests.add(options);
     return _handler(options);
   }
 
@@ -69,7 +71,7 @@ void main() {
       expect(upcoming.hasStarted, isFalse);
       expect(upcoming.shouldShowVs, isTrue);
       expect(upcoming.scoreOrVs, 'vs');
-      expect(upcoming.localStartTime, upcoming.startTimeUtc.toLocal());
+      expect(upcoming.localStartTime, upcoming.startTimeUtc?.toLocal());
     });
 
     test('muestra marcador cuando el partido ya comenzó y tiene goles', () {
@@ -175,11 +177,232 @@ void main() {
 
       final matches = await useCase(DateTime(2026, 12, 10));
 
-      expect(adapter.lastRequestOptions?.path, '/matches/date/2026-12-10');
+      expect(adapter.requests.first.path, '/matches/date/2026-12-10');
+      expect(adapter.requests.first.queryParameters['limit'], 100);
+      expect(adapter.requests.first.queryParameters['page'], 1);
       expect(matches, hasLength(1));
       expect(matches.first.homeTeam, 'Real Betis');
       expect(matches.first.awayTeam, 'Sevilla');
       expect(matches.first.scoreOrVs, 'vs');
+    });
+
+    test('parsea el esquema real de Footballdata.io v1 (team_name, match_date, date_unix, competition_name, stadium_name, game_week)', () {
+      final realApiMatch = MatchModel.fromJson(<String, dynamic>{
+        'match_id': 3736308145,
+        'match_date': '2026-12-10 17:45:00',
+        'date_unix': 1796924700,
+        'status': 'complete',
+        'status_localized': 'Finished',
+        'game_week': 6,
+        'league': <String, dynamic>{
+          'league_id': 46,
+          'name': 'Europe UEFA Europa League',
+          'country': 'Europe',
+          'competition_name': 'UEFA Europa League',
+        },
+        'home_team': <String, dynamic>{
+          'team_id': 374,
+          'team_name': 'Olympique Marseille',
+        },
+        'away_team': <String, dynamic>{
+          'team_id': 251,
+          'team_name': 'Celta de Vigo',
+        },
+        'score': <String, dynamic>{'home': 1, 'away': 1},
+        'venue': <String, dynamic>{
+          'stadium_name': 'Stade Vélodrome',
+        },
+      });
+
+      expect(realApiMatch.id, '3736308145');
+      expect(realApiMatch.leagueName, 'UEFA Europa League');
+      expect(realApiMatch.countryName, 'Europe');
+      expect(realApiMatch.homeTeam, 'Olympique Marseille');
+      expect(realApiMatch.awayTeam, 'Celta de Vigo');
+      expect(realApiMatch.scoreOrVs, '1 - 1');
+      expect(realApiMatch.status, 'Finished');
+      expect(realApiMatch.round, 'Jornada 6');
+      expect(realApiMatch.venue, 'Stade Vélodrome');
+      expect(realApiMatch.startTimeUtc, DateTime.utc(2026, 12, 10, 17, 45));
+      expect(realApiMatch.hasStartTime, isTrue);
+      expect(realApiMatch.formattedLocalTime, isNot('--:--'));
+    });
+
+    test('parsea variantes planas/anidadas de equipos y nunca usa DateTime.now() si falta hora (--:--)', () {
+      final flatNamesNoTime = MatchModel.fromJson(<String, dynamic>{
+        'id': 'flat-1',
+        'league_name': 'Premier League',
+        'home_name': 'Arsenal FC',
+        'away_name': 'Liverpool FC',
+        'status': 'incomplete',
+        'status_localized': 'Scheduled',
+        'score': <String, dynamic>{'home': 0, 'away': 0},
+      });
+
+      expect(flatNamesNoTime.homeTeam, 'Arsenal FC');
+      expect(flatNamesNoTime.awayTeam, 'Liverpool FC');
+      expect(flatNamesNoTime.scoreOrVs, 'vs');
+      expect(flatNamesNoTime.startTimeUtc, isNull);
+      expect(flatNamesNoTime.hasStartTime, isFalse);
+      expect(flatNamesNoTime.formattedLocalTime, '--:--');
+      expect(flatNamesNoTime.formattedLocalDate, '--');
+
+      final nestedHomeWithUnix = MatchModel.fromJson(<String, dynamic>{
+        'id': 'nested-2',
+        'league': 'La Liga',
+        'home': <String, dynamic>{'name': 'Villarreal'},
+        'away': <String, dynamic>{'name': 'Valencia'},
+        'status': 'NS',
+        'date_unix': 1797080400,
+      });
+
+      expect(nestedHomeWithUnix.homeTeam, 'Villarreal');
+      expect(nestedHomeWithUnix.awayTeam, 'Valencia');
+      expect(nestedHomeWithUnix.startTimeUtc, DateTime.utc(2026, 12, 12, 13, 0));
+      expect(nestedHomeWithUnix.hasStartTime, isTrue);
+    });
+
+    test('consulta GET /leagues y enriquece partidos de ligas principales cuando hay menos de 3 ligas', () async {
+      final client = DioClient(apiKeyProvider: () => 'test_key');
+      final adapter = _StubAdapter((RequestOptions options) async {
+        if (options.path == '/leagues') {
+          return ResponseBody.fromString(
+            '''
+            {
+              "success": true,
+              "data": [
+                {"league_id": 46, "league_name": "UEFA Europa League", "country": "Europe"},
+                {"league_id": 15, "league_name": "Premier League", "country": "England"},
+                {"league_id": 10, "league_name": "La Liga", "country": "Spain"},
+                {"league_id": 45, "league_name": "UEFA Champions League", "country": "Europe"}
+              ]
+            }
+            ''',
+            200,
+            headers: <String, List<String>>{
+              Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+            },
+          );
+        }
+
+        final leagueId = options.queryParameters['league_id']?.toString();
+        if (leagueId == '15') {
+          return ResponseBody.fromString(
+            '''
+            {
+              "success": true,
+              "data": {
+                "date": "2026-12-12",
+                "matches": [
+                  {
+                    "match_id": 201,
+                    "match_date": "2026-12-12 15:00:00",
+                    "status": "incomplete",
+                    "status_localized": "Scheduled",
+                    "league": {"league_id": 15, "competition_name": "Premier League", "country": "England"},
+                    "home_team": {"team_name": "Liverpool"},
+                    "away_team": {"team_name": "Leeds United"},
+                    "score": {"home": 0, "away": 0}
+                  }
+                ]
+              }
+            }
+            ''',
+            200,
+            headers: <String, List<String>>{
+              Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+            },
+          );
+        }
+
+        if (leagueId == '10') {
+          return ResponseBody.fromString(
+            '''
+            {
+              "success": true,
+              "data": {
+                "date": "2026-12-12",
+                "matches": [
+                  {
+                    "match_id": 202,
+                    "match_date": "2026-12-12 13:00:00",
+                    "status": "incomplete",
+                    "status_localized": "Scheduled",
+                    "league": {"league_id": 10, "competition_name": "La Liga", "country": "Spain"},
+                    "home_team": {"team_name": "Levante UD"},
+                    "away_team": {"team_name": "Deportivo Alavés"},
+                    "score": {"home": 0, "away": 0}
+                  }
+                ]
+              }
+            }
+            ''',
+            200,
+            headers: <String, List<String>>{
+              Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+            },
+          );
+        }
+
+        if (leagueId == '45') {
+          return ResponseBody.fromString(
+            '{"success": true, "data": {"date": "2026-12-12", "matches": []}}',
+            200,
+            headers: <String, List<String>>{
+              Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+            },
+          );
+        }
+
+        // Respuesta inicial sin league_id: solo trae 1 liga (Europa League)
+        return ResponseBody.fromString(
+          '''
+          {
+            "success": true,
+            "data": {
+              "date": "2026-12-12",
+              "matches": [
+                {
+                  "match_id": 200,
+                  "match_date": "2026-12-12 17:45:00",
+                  "status": "complete",
+                  "status_localized": "Finished",
+                  "league": {"league_id": 46, "competition_name": "UEFA Europa League", "country": "Europe"},
+                  "home_team": {"team_name": "Olympique Marseille"},
+                  "away_team": {"team_name": "Celta de Vigo"},
+                  "score": {"home": 1, "away": 1}
+                }
+              ]
+            },
+            "meta": {"pagination": {"page": 1, "limit": 100, "total": 1, "total_pages": 1}}
+          }
+          ''',
+          200,
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+          },
+        );
+      });
+      client.dio.httpClientAdapter = adapter;
+
+      final datasource = MatchesRemoteDatasourceImpl(client);
+      final matches = await datasource.getMatchesByDate(DateTime(2026, 12, 12));
+
+      expect(adapter.requests.first.queryParameters['limit'], 100);
+      expect(adapter.requests.first.queryParameters['page'], 1);
+      expect(
+        adapter.requests.any((RequestOptions r) => r.path == '/leagues'),
+        isTrue,
+      );
+      expect(matches, hasLength(3));
+      expect(
+        matches.map((MatchModel m) => m.leagueName).toSet(),
+        containsAll(<String>{
+          'UEFA Europa League',
+          'Premier League',
+          'La Liga',
+        }),
+      );
     });
 
     test('soporta data paginada (data.data) y propaga RateLimitException', () async {
@@ -378,6 +601,70 @@ void main() {
         find.text('No hay partidos programados para esta fecha'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('Ordena ligas por prioridad y muestra contador real de partidos por liga', (
+      WidgetTester tester,
+    ) async {
+      final matches = <MatchEntity>[
+        MatchEntity(
+          id: '10',
+          leagueName: 'Liga Secundaria',
+          countryName: 'Other',
+          homeTeam: 'Equipo A',
+          awayTeam: 'Equipo B',
+          status: 'NS',
+          startTimeUtc: DateTime.utc(2026, 12, 12, 12, 0),
+        ),
+        MatchEntity(
+          id: '11',
+          leagueName: 'Premier League',
+          countryName: 'England',
+          homeTeam: 'Liverpool',
+          awayTeam: 'Leeds United',
+          status: 'Scheduled',
+          startTimeUtc: DateTime.utc(2026, 12, 12, 15, 0),
+        ),
+        MatchEntity(
+          id: '12',
+          leagueName: 'Premier League',
+          countryName: 'England',
+          homeTeam: 'Arsenal',
+          awayTeam: 'Chelsea',
+          status: 'Scheduled',
+          startTimeUtc: DateTime.utc(2026, 12, 12, 17, 30),
+        ),
+        MatchEntity(
+          id: '13',
+          leagueName: 'UEFA Champions League',
+          countryName: 'Europe',
+          homeTeam: 'Real Madrid',
+          awayTeam: 'Bayern',
+          status: 'Scheduled',
+          startTimeUtc: DateTime.utc(2026, 12, 12, 20, 0),
+        ),
+      ];
+
+      final repository = _FakeMatchesRepository((_) async => matches);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MatchesPage(
+            getMatchesByDate: GetMatchesByDate(repository),
+            initialDate: DateTime(2026, 12, 12),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final uclTop = tester.getTopLeft(find.text('UEFA Champions League')).dy;
+      final eplTop = tester.getTopLeft(find.text('Premier League')).dy;
+      final secondaryTop = tester.getTopLeft(find.text('Liga Secundaria')).dy;
+
+      expect(uclTop, lessThan(eplTop));
+      expect(eplTop, lessThan(secondaryTop));
+      expect(find.text('2 partidos'), findsOneWidget);
+      expect(find.text('1 partido'), findsNWidgets(2));
     });
   });
 }

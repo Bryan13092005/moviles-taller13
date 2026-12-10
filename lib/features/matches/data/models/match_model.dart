@@ -1,7 +1,7 @@
 import 'package:football_matches_app/features/matches/domain/entities/match_entity.dart';
 
 /// Modelo de datos que extiende [MatchEntity] y mapea la respuesta JSON
-/// de la API de Footballdata.io (`GET /matches/date/{date}`).
+/// de la API de Footballdata.io (`GET /matches/date/{date}` y `GET /matches/{match_id}`).
 class MatchModel extends MatchEntity {
   const MatchModel({
     required super.id,
@@ -12,29 +12,40 @@ class MatchModel extends MatchEntity {
     super.homeScore,
     super.awayScore,
     required super.status,
-    required super.startTimeUtc,
+    super.startTimeUtc,
+    super.hasStartTime,
     super.round,
     super.venue,
   });
 
   /// Construye un [MatchModel] desde un objeto JSON de partido.
   ///
-  /// Soporta estructuras planas y anidadas habituales de Footballdata.io
-  /// (por ejemplo `home_team.name`, `scores.home_score`, `league.name`,
-  /// `date` + `time` o timestamps ISO-8601/Unix).
+  /// Soporta el esquema real de Footballdata.io v1 (`match_id`, `match_date`,
+  /// `date_unix`, `home_team.team_name`, `away_team.team_name`,
+  /// `league.competition_name`, `league.league_name`, `venue.stadium_name`,
+  /// `game_week`, `status_localized`) así como variantes anidadas y planas
+  /// (`home.name`, `home_team.name`, `home_team_name`, `home_name`, `kickoff`,
+  /// `start_time`, `datetime`, `utc_date`, `date` + `time`, `timestamp`).
   factory MatchModel.fromJson(Map<String, dynamic> json) {
     final leagueMap = _asMap(json['league']) ?? _asMap(json['competition']);
     final countryMap = _asMap(json['country']) ?? _asMap(json['area']);
     final leagueCountryMap = _asMap(leagueMap?['country']);
 
+    final teamsMap = _asMap(json['teams']);
     final homeTeamMap =
         _asMap(json['home_team']) ??
         _asMap(json['homeTeam']) ??
-        _asMap(_asMap(json['teams'])?['home']);
+        _asMap(json['home']) ??
+        _asMap(teamsMap?['home']) ??
+        _asMap(json['local_team']) ??
+        _asMap(json['localTeam']);
     final awayTeamMap =
         _asMap(json['away_team']) ??
         _asMap(json['awayTeam']) ??
-        _asMap(_asMap(json['teams'])?['away']);
+        _asMap(json['away']) ??
+        _asMap(teamsMap?['away']) ??
+        _asMap(json['visitor_team']) ??
+        _asMap(json['visitorTeam']);
 
     final scoresMap =
         _asMap(json['scores']) ??
@@ -51,15 +62,18 @@ class MatchModel extends MatchEntity {
     );
 
     final id = _firstNonEmptyString(<dynamic>[
-      json['id'],
       json['match_id'],
+      json['id'],
       json['matchId'],
       json['fixture_id'],
     ]) ?? '';
 
     final leagueName = _firstNonEmptyString(<dynamic>[
-      leagueMap?['name'],
+      leagueMap?['competition_name'],
       leagueMap?['league_name'],
+      leagueMap?['name'],
+      leagueMap?['title'],
+      json['competition_name'],
       json['league_name'],
       json['leagueName'],
       if (json['league'] is String) json['league'],
@@ -77,46 +91,60 @@ class MatchModel extends MatchEntity {
     ]) ?? '';
 
     final homeTeam = _firstNonEmptyString(<dynamic>[
+      homeTeamMap?['team_name'],
       homeTeamMap?['name'],
+      homeTeamMap?['full_name'],
+      homeTeamMap?['fullName'],
       homeTeamMap?['short_name'],
       homeTeamMap?['shortName'],
+      homeTeamMap?['club_name'],
+      homeTeamMap?['title'],
       json['home_team_name'],
       json['homeTeamName'],
+      json['home_name'],
+      json['homeName'],
+      json['local_team_name'],
       if (json['home_team'] is String) json['home_team'],
       if (json['homeTeam'] is String) json['homeTeam'],
-    ]) ?? 'Equipo local';
+      if (json['home'] is String) json['home'],
+    ]) ?? 'Por definir';
 
     final awayTeam = _firstNonEmptyString(<dynamic>[
+      awayTeamMap?['team_name'],
       awayTeamMap?['name'],
+      awayTeamMap?['full_name'],
+      awayTeamMap?['fullName'],
       awayTeamMap?['short_name'],
       awayTeamMap?['shortName'],
+      awayTeamMap?['club_name'],
+      awayTeamMap?['title'],
       json['away_team_name'],
       json['awayTeamName'],
+      json['away_name'],
+      json['awayName'],
+      json['visitor_team_name'],
       if (json['away_team'] is String) json['away_team'],
       if (json['awayTeam'] is String) json['awayTeam'],
-    ]) ?? 'Equipo visitante';
+      if (json['away'] is String) json['away'],
+    ]) ?? 'Por definir';
 
-    final statusMap = _asMap(json['status']);
-    final status = _firstNonEmptyString(<dynamic>[
-      statusMap?['short'],
-      statusMap?['code'],
-      statusMap?['long'],
-      statusMap?['name'],
-      if (json['status'] is String) json['status'],
-      json['status_short'],
-    ]) ?? 'NS';
+    final status = _extractStatus(json);
 
     final roundMap = _asMap(json['round']);
+    final rawGameWeek = _parseInt(json['game_week'] ?? json['gameWeek']);
     final round = _firstNonEmptyString(<dynamic>[
       roundMap?['name'],
       if (json['round'] is! Map) json['round'],
       json['matchday'],
       json['stage'],
+      if (rawGameWeek != null && rawGameWeek > 0) 'Jornada $rawGameWeek',
     ]);
 
     final venueMap = _asMap(json['venue']) ?? _asMap(json['stadium']);
     final venue = _firstNonEmptyString(<dynamic>[
       venueMap?['name'],
+      venueMap?['stadium_name'],
+      venueMap?['stadiumName'],
       if (json['venue'] is String) json['venue'],
       json['venue_name'],
       json['venueName'],
@@ -124,7 +152,7 @@ class MatchModel extends MatchEntity {
       json['stadium_name'],
     ]);
 
-    final startTimeUtc = _parseStartTimeUtc(json);
+    final parsedTime = _parseStartTimeUtc(json);
 
     return MatchModel(
       id: id,
@@ -135,7 +163,8 @@ class MatchModel extends MatchEntity {
       homeScore: parsedScores.home,
       awayScore: parsedScores.away,
       status: status,
-      startTimeUtc: startTimeUtc,
+      startTimeUtc: parsedTime.startTimeUtc,
+      hasStartTime: parsedTime.hasStartTime,
       round: round,
       venue: venue,
     );
@@ -152,10 +181,37 @@ class MatchModel extends MatchEntity {
       'home_score': homeScore,
       'away_score': awayScore,
       'status': status,
-      'start_time_utc': startTimeUtc.toUtc().toIso8601String(),
+      'start_time_utc': startTimeUtc?.toUtc().toIso8601String(),
       'round': round,
       'venue': venue,
     };
+  }
+
+  static String _extractStatus(Map<String, dynamic> json) {
+    final statusMap = _asMap(json['status']);
+    final rawStatus = _firstNonEmptyString(<dynamic>[
+      statusMap?['short'],
+      statusMap?['code'],
+      statusMap?['long'],
+      statusMap?['name'],
+      if (json['status'] is String) json['status'],
+      json['status_short'],
+    ]);
+    final localizedStatus = _firstNonEmptyString(<dynamic>[
+      json['status_localized'],
+      json['statusLocalized'],
+    ]);
+
+    if (rawStatus != null) {
+      final lower = rawStatus.toLowerCase();
+      if ((lower == 'incomplete' || lower == 'complete') &&
+          localizedStatus != null) {
+        return localizedStatus;
+      }
+      return rawStatus;
+    }
+
+    return localizedStatus ?? 'NS';
   }
 
   static Map<String, dynamic>? _asMap(dynamic value) {
@@ -175,7 +231,7 @@ class MatchModel extends MatchEntity {
 
   static String? _firstNonEmptyString(List<dynamic> candidates) {
     for (final candidate in candidates) {
-      if (candidate == null) continue;
+      if (candidate == null || candidate is Map || candidate is List) continue;
       final value = candidate.toString().trim();
       if (value.isNotEmpty && value.toLowerCase() != 'null') {
         return value;
@@ -245,58 +301,172 @@ class MatchModel extends MatchEntity {
     return (home: home, away: away);
   }
 
-  static DateTime _parseStartTimeUtc(Map<String, dynamic> json) {
-    final directIso = _firstNonEmptyString(<dynamic>[
+  /// Parsea la fecha/hora de inicio buscando en orden las claves reales de
+  /// Footballdata.io (`kickoff`, `start_time`, `match_date`, `datetime`,
+  /// `utc_date`, `date` + `time`, y timestamps Unix `date_unix`/`timestamp`).
+  ///
+  /// Nunca usa `DateTime.now()` como fallback: si no existe hora válida,
+  /// retorna `hasStartTime: false` para que la UI muestre `--:--`.
+  static ({DateTime? startTimeUtc, bool hasStartTime}) _parseStartTimeUtc(
+    Map<String, dynamic> json,
+  ) {
+    final startingAtMap = _asMap(json['starting_at']);
+    final timeMap = _asMap(json['time']);
+
+    final directCandidates = <dynamic>[
+      json['kickoff'],
+      json['kickoff_utc'],
+      json['start_time'],
       json['start_time_utc'],
+      json['startTime'],
       json['startTimeUtc'],
+      json['match_date'],
+      json['matchDate'],
+      json['match_datetime'],
+      json['datetime'],
+      json['date_time'],
       json['utc_date'],
       json['utcDate'],
-      json['kickoff_utc'],
-      json['kickoff'],
-      json['datetime'],
+      json['date_utc'],
+      json['dateUtc'],
       json['starting_at'],
-    ]);
+      json['startingAt'],
+      startingAtMap?['date_time'],
+      timeMap?['starting_at'],
+    ];
 
-    if (directIso != null) {
-      final parsed = _parseIsoAsUtc(directIso);
-      if (parsed != null) return parsed;
-    }
+    String? dateOnlyCandidate;
 
-    final rawDate = _firstNonEmptyString(<dynamic>[json['date']]);
-    final rawTime = _firstNonEmptyString(<dynamic>[json['time']]);
+    for (final candidate in directCandidates) {
+      if (candidate == null || candidate is Map || candidate is List) continue;
 
-    if (rawDate != null) {
-      if (rawDate.contains('T') || rawDate.contains(' ')) {
-        final parsed = _parseIsoAsUtc(rawDate);
-        if (parsed != null) return parsed;
-      } else if (rawTime != null) {
-        final normalizedTime = rawTime.length == 5 ? '$rawTime:00' : rawTime;
-        final parsed = _parseIsoAsUtc('${rawDate}T$normalizedTime');
-        if (parsed != null) return parsed;
+      if (candidate is num) {
+        final parsedUnix = _parseUnixTimestamp(candidate);
+        if (parsedUnix != null) {
+          return (startTimeUtc: parsedUnix, hasStartTime: true);
+        }
+        continue;
+      }
+
+      final raw = candidate.toString().trim();
+      if (raw.isEmpty || raw.toLowerCase() == 'null') continue;
+
+      if (_isPureInteger(raw)) {
+        final parsedUnix = _parseUnixTimestamp(raw);
+        if (parsedUnix != null) {
+          return (startTimeUtc: parsedUnix, hasStartTime: true);
+        }
+        continue;
+      }
+
+      if (_hasTimeComponent(raw)) {
+        final parsed = _parseIsoAsUtc(raw);
+        if (parsed != null) {
+          return (startTimeUtc: parsed, hasStartTime: true);
+        }
       } else {
-        final parsed = _parseIsoAsUtc('${rawDate}T00:00:00Z');
-        if (parsed != null) return parsed;
+        dateOnlyCandidate ??= raw;
       }
     }
 
-    final rawTimestamp = _parseInt(json['timestamp']);
-    if (rawTimestamp != null) {
-      final isMilliseconds = rawTimestamp.abs() >= 1000000000000;
-      return DateTime.fromMillisecondsSinceEpoch(
-        isMilliseconds ? rawTimestamp : rawTimestamp * 1000,
-        isUtc: true,
-      );
+    final rawDate = _firstNonEmptyString(<dynamic>[
+      json['date'],
+      json['match_day'],
+      startingAtMap?['date'],
+    ]);
+    final rawTime = _firstNonEmptyString(<dynamic>[
+      json['time'],
+      json['kickoff_time'],
+      startingAtMap?['time'],
+    ]);
+
+    if (rawDate != null) {
+      if (_hasTimeComponent(rawDate)) {
+        final parsed = _parseIsoAsUtc(rawDate);
+        if (parsed != null) {
+          return (startTimeUtc: parsed, hasStartTime: true);
+        }
+      } else if (rawTime != null && _looksLikeClockTime(rawTime)) {
+        final normalizedTime = _normalizeClockTime(rawTime);
+        final parsed = _parseIsoAsUtc('${rawDate}T$normalizedTime');
+        if (parsed != null) {
+          return (startTimeUtc: parsed, hasStartTime: true);
+        }
+      } else {
+        dateOnlyCandidate ??= rawDate;
+      }
     }
 
-    return DateTime.now().toUtc();
+    final unixCandidates = <dynamic>[
+      json['date_unix'],
+      json['timestamp'],
+      json['start_timestamp'],
+      json['kickoff_timestamp'],
+      json['match_timestamp'],
+      json['unix_timestamp'],
+      startingAtMap?['timestamp'],
+      timeMap?['timestamp'],
+    ];
+
+    for (final rawUnix in unixCandidates) {
+      final parsedUnix = _parseUnixTimestamp(rawUnix);
+      if (parsedUnix != null) {
+        return (startTimeUtc: parsedUnix, hasStartTime: true);
+      }
+    }
+
+    if (dateOnlyCandidate != null) {
+      final parsedDateOnly = _parseIsoAsUtc('${dateOnlyCandidate}T00:00:00Z');
+      if (parsedDateOnly != null) {
+        return (startTimeUtc: parsedDateOnly, hasStartTime: false);
+      }
+    }
+
+    return (startTimeUtc: null, hasStartTime: false);
+  }
+
+  static bool _hasTimeComponent(String raw) {
+    return (raw.contains('T') || raw.contains(' ')) && raw.contains(':');
+  }
+
+  static bool _looksLikeClockTime(String raw) {
+    return RegExp(r'^\d{1,2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:?\d{2})?$')
+        .hasMatch(raw.trim());
+  }
+
+  static String _normalizeClockTime(String raw) {
+    final trimmed = raw.trim();
+    if (RegExp(r'^\d{1,2}:\d{2}$').hasMatch(trimmed)) {
+      final parts = trimmed.split(':');
+      return '${parts[0].padLeft(2, '0')}:${parts[1]}:00';
+    }
+    return trimmed;
+  }
+
+  static bool _isPureInteger(String raw) {
+    return RegExp(r'^-?\d+$').hasMatch(raw.trim());
+  }
+
+  static DateTime? _parseUnixTimestamp(dynamic raw) {
+    final value = _parseInt(raw);
+    if (value == null || value <= 0) {
+      return null;
+    }
+    final isMilliseconds = value.abs() >= 1000000000000;
+    return DateTime.fromMillisecondsSinceEpoch(
+      isMilliseconds ? value : value * 1000,
+      isUtc: true,
+    );
   }
 
   /// Parsea una fecha/hora ISO-8601 garantizando interpretación UTC cuando la
   /// cadena no especifica sufijo de zona horaria (`Z` o `±HH:MM`).
   static DateTime? _parseIsoAsUtc(String raw) {
     final normalized = raw.trim().replaceFirst(' ', 'T');
-    final hasTimeZone = RegExp(r'(Z|[+-]\d{2}:?\d{2})$', caseSensitive: false)
-        .hasMatch(normalized);
+    final hasTimeZone = RegExp(
+      r'(Z|[+-]\d{2}:?\d{2})$',
+      caseSensitive: false,
+    ).hasMatch(normalized);
     final candidate = hasTimeZone ? normalized : '${normalized}Z';
     return DateTime.tryParse(candidate)?.toUtc();
   }

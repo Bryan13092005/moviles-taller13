@@ -59,7 +59,7 @@ El proyecto implementa **Clean Architecture** con **Vertical Slicing por feature
 - **Archivo:** `lib/main.dart`
 - **Implementación:**
   - `WidgetsFlutterBinding.ensureInitialized()` + `await dotenv.load(fileName: '.env')` antes de `runApp(...)`.
-  - Instancia e inyecta la cadena `DioClient` -> `MatchesRemoteDatasourceImpl` -> `MatchesRepositoryImpl` -> `GetMatchesByDate` hacia `FootballMatchesApp` y su pantalla inicial `MatchesPage`.
+  - Instancia e inyecta la cadena `DioClient` -> `MatchesRemoteDatasourceImpl` -> `MatchesRepositoryImpl` -> `GetMatchesByDate` y `GetMatchDetail` hacia `FootballMatchesApp` y su pantalla inicial `MatchesPage`.
 
 ### ADR-05: Gestión de estado y selección de fecha con `showDatePicker` en `MatchesPage` (HU-01 / HU-02)
 - **Archivo:** `lib/features/matches/presentation/pages/matches_page.dart`
@@ -77,6 +77,36 @@ El proyecto implementa **Clean Architecture** con **Vertical Slicing por feature
     - Si `pickedDate != null`: actualiza `_selectedDate = pickedDate`, marca `_hasSelectedCustomDate = true` y dispara `_matchesFuture = widget.getMatchesByDate(pickedDate)` (`GET /matches/date/{YYYY-MM-DD}`), transitando por los estados de carga, error, partidos agrupados por liga o estado vacío en `FutureBuilder`.
     - Si `pickedDate == null` (cancelación o cierre del diálogo): retorna inmediatamente sin ejecutar `setState` ni peticiones adicionales a la API, conservando la fecha y lista actuales intactas.
 
+### ADR-06: Navegación imperativa y detalle completo de partido (`MatchCard` / `MatchDetailPage`, HU-03)
+- **Archivos:**
+  - `lib/features/matches/domain/usecases/get_match_detail.dart`
+  - `lib/features/matches/presentation/pages/match_detail_page.dart`
+  - `lib/features/matches/presentation/widgets/match_card.dart`
+- **Implementación:**
+  - **Navegación desde `MatchCard`:** el `InkWell` de `MatchCard` conecta `onTap` por defecto a `Navigator.push(context, MaterialPageRoute(builder: (_) => MatchDetailPage(matchId: match.id, getMatchDetail: getMatchDetail)))`, permitiendo además sobrescribir `onTap` en caso de requerirse en otros contextos.
+  - **Estado independiente en `MatchDetailPage`:** `MatchDetailPage` recibe `matchId` en el constructor (y opcionalmente `GetMatchDetail` para reutilizar la instancia inyectada desde `main.dart` o inyectar dobles en pruebas; si se omite, construye la cadena estándar respaldada por `DioClient`). Almacena `_matchDetailFuture` en `initState` vinculado a un `FutureBuilder<MatchEntity>` propio, evitando peticiones duplicadas durante rebuilds.
+  - **Estados de UI y reintento:** maneja carga centrada (`CircularProgressIndicator`), errores amigables extrayendo `AppException.userMessage` con botón `Reintentar`, pull-to-refresh (`RefreshIndicator`) y vista completa del encuentro (equipos local y visitante, marcador o `'vs'`, estado, liga, país, fecha y hora convertidas a hora local mediante `MatchEntity.formattedLocalDate` y `MatchEntity.formattedLocalTime`).
+  - **Renderizado condicional estricto:** las filas de jornada (`round`) y estadio (`venue`) se construyen dinámicamente únicamente cuando el valor no es `null` ni vacío tras `.trim()`. Los separadores (`Divider`) se intercalan exclusivamente entre filas visibles, garantizando ausencia total de errores de nulidad, separadores huérfanos o espacios vacíos cuando un partido pertenece a una fase sin jornadas o sin sede registrada.
+  - **Conservación de estado en `MatchesPage`:** dado que `Navigator.push` mantiene montado el árbol de `MatchesPage` en la pila de navegación y `_matchesFuture` / `_selectedDate` residen en `_MatchesPageState`, al volver mediante el botón atrás del `AppBar` o el gesto/botón del sistema (`Navigator.pop`), `MatchesPage` conserva intactos `_selectedDate` y el listado cargado sin disparar peticiones adicionales.
+
+### ADR-07: Esquema JSON real de Footballdata.io v1, parseo resiliente y cobertura multi-liga
+- **Archivos:**
+  - `lib/features/matches/domain/entities/match_entity.dart`
+  - `lib/features/matches/domain/utils/league_priority.dart`
+  - `lib/features/matches/data/models/match_model.dart`
+  - `lib/features/matches/data/datasources/matches_remote_datasource.dart`
+  - `lib/features/matches/presentation/pages/matches_page.dart`
+- **Diagnóstico verificado en ejecución contra `https://footballdata.io/api/v1`:**
+  1. **Equipos:** el API devuelve los nombres en `home_team.team_name` y `away_team.team_name` (además de `full_name` en `/matches/{match_id}`), no en `home_team.name`.
+  2. **Fecha y hora de inicio:** el API devuelve `match_date` (`"YYYY-MM-DD HH:mm:ss"` en UTC) y `date_unix` (timestamp Unix en segundos). Anteriormente el modelo caía en `DateTime.now()`, mostrando la hora actual del sistema.
+  3. **Estado, jornada, liga y estadio:** en listado usa `status` (`"complete"` / `"incomplete"`), `status_localized` (`"Finished"` / `"Scheduled"`), `game_week`, `league.competition_name` y `venue.stadium_name`; en detalle usa `league.league_name` y `venue.name`.
+  4. **Paginación y cobertura de ligas:** el plan gratuito expone `meta.league_limit: 5` (Premier League, UEFA Champions League, UEFA Europa League, La Liga y World Cup) y pagina por defecto con `limit=50` (máximo `limit=100`).
+- **Decisiones aplicadas:**
+  - `MatchModel.fromJson` inspecciona de forma resiliente las claves reales de Footballdata.io v1 y variantes anidadas/planas (`home_team.team_name`, `home_team.name`, `home.name`, `home_team_name`, `home_name`, etc.), evitando placeholders genéricos siempre que exista un nombre válido en el JSON.
+  - `_parseStartTimeUtc` busca en orden `kickoff`, `start_time`, `match_date`, `datetime`, `utc_date`, `date` + `time` y timestamps Unix (`date_unix`, `timestamp`) en segundos o milisegundos, convirtiendo a hora local con `.toLocal()`. **Nunca** usa `DateTime.now()` como fallback: cuando no existe hora válida, `MatchEntity.startTimeUtc` es `null` (o `hasStartTime == false`) y `formattedLocalTime` muestra `'--:--'`.
+  - `MatchesRemoteDatasourceImpl` imprime en consola (`debugPrint`) el primer objeto JSON crudo de `GET /matches/date/{date}` y el JSON crudo de `GET /matches/{match_id}`, envía `queryParameters: {'limit': 100, 'page': 1}` (paginando si `meta.pagination.total_pages > 1`), y si el día trae menos de 3 ligas distintas consulta `GET /leagues` (con caché en memoria por instancia) para identificar las ligas principales disponibles y consultar sus partidos mediante `league_id`.
+  - `LeaguePriority` ordena los grupos de ligas en `MatchesPage` priorizando arriba las competiciones más importantes (Champions League, Premier League, La Liga, Serie A, Bundesliga, Europa League, Ligue 1, World Cup, etc.) y mostrando el contador real de partidos por cada liga.
+
 ---
 
 ## 3. Contratos de Red (API Footballdata.io)
@@ -84,25 +114,127 @@ El proyecto implementa **Clean Architecture** con **Vertical Slicing por feature
 - **Base URL:** `https://footballdata.io/api/v1`
 - **Autenticación:** Header HTTP `Authorization: Bearer <FOOTBALL_API_KEY>`
 - **Timeouts:** `15s` conexión / `15s` recepción / `15s` envío.
+- **Paginación:** `page=1&limit=100` (el API permite hasta `limit=100` por página; valor por defecto `50`).
 
-### Endpoints previstos
+### Endpoints consumidos
 | Endpoint | Método | Parámetros | Historia de Usuario | Estado |
 | :--- | :---: | :--- | :--- | :--- |
-| `/matches/date/{date}` | `GET` | `date` (`YYYY-MM-DD`) | HU-01, HU-02 | **Implementado** |
-| `/matches/{match_id}` | `GET` | `match_id` | HU-03 | Pendiente |
+| `/matches/date/{date}` | `GET` | `date` (`YYYY-MM-DD`), `page` (`1`), `limit` (`100`), `league_id` (opcional) | HU-01, HU-02 | **Implementado** |
+| `/leagues` | `GET` | `page` (`1`), `limit` (`100`) | Cobertura multi-liga | **Implementado** |
+| `/matches/{match_id}` | `GET` | `match_id` | HU-03 | **Implementado** |
 
-### Formato de respuesta exitosa
+### Esquema JSON real verificado en `footballdata.io/api/v1`
+
+#### 1. `GET /matches/date/{date}?page=1&limit=100`
 ```json
 {
   "success": true,
-  "data": {},
+  "data": {
+    "date": "2026-12-12",
+    "matches": [
+      {
+        "match_id": 740745773,
+        "match_date": "2026-12-12 15:00:00",
+        "date_unix": 1797087600,
+        "status": "incomplete",
+        "status_localized": "Scheduled",
+        "round_id": 124461,
+        "game_week": 15,
+        "league": {
+          "league_id": 15,
+          "name": "England Premier League",
+          "country": "England",
+          "competition_name": "Premier League",
+          "image": "https://footballdata.io/img/league/england-premier-league.png"
+        },
+        "home_team": {
+          "team_id": 135,
+          "team_name": "Liverpool",
+          "team_logo": "https://footballdata.io/img/team/liverpool-fc.png"
+        },
+        "away_team": {
+          "team_id": 193,
+          "team_name": "Leeds United",
+          "team_logo": "https://footballdata.io/img/team/leeds-united-fc.png"
+        },
+        "score": {
+          "home": 0,
+          "away": 0,
+          "total_goals": 0,
+          "halftime": { "home": 0, "away": 0, "total_goals": 0 },
+          "second_half": { "home": 0, "away": 0, "total_goals": 0 }
+        },
+        "venue": {
+          "stadium_name": "Anfield",
+          "stadium_location": "..."
+        }
+      }
+    ]
+  },
   "meta": {
     "plan": "free",
-    "requests_used": 25,
-    "requests_limit": 1000
+    "requests_used": 22,
+    "requests_limit": 1000,
+    "requests_remaining": 978,
+    "league_limit": 5,
+    "pagination": {
+      "page": 1,
+      "limit": 100,
+      "total": 8,
+      "total_pages": 1
+    },
+    "filters": {
+      "date": "2026-12-12",
+      "league_id": null,
+      "season_id": null,
+      "status": null,
+      "sort": "asc"
+    }
   }
 }
 ```
+
+#### 2. `GET /matches/{match_id}` (diferencias clave frente al listado)
+- `data` es el objeto directo del partido (sin envoltorio `data.matches`).
+- `league` usa `league_name` (ej. `"Premier League"`) en lugar de `competition_name`.
+- `home_team` / `away_team` incluyen `team_name` y `full_name`.
+- `venue` usa `name` (ej. `"Stadium of Light (Sunderland)"`) en lugar de `stadium_name`.
+- Incluye campos extendidos adicionales (`stats`, `lineups`, `bench`, `head_to_head`, `xg`, `form`, `odds`, `probabilities`).
+
+#### 3. `GET /leagues?page=1&limit=100`
+```json
+{
+  "success": true,
+  "data": [
+    {
+      "league_id": 15,
+      "league_name": "Premier League",
+      "country": "England",
+      "seasons_available": 20,
+      "earliest_season": 20072008,
+      "latest_season": 20262027
+    }
+  ],
+  "meta": {
+    "plan": "free",
+    "league_limit": 5
+  }
+}
+```
+
+### Mapa de claves verificadas (`JSON` -> `MatchEntity`)
+| Campo `MatchEntity` | Clave real en `/matches/date/{date}` | Clave real en `/matches/{match_id}` | Variantes de respaldo soportadas |
+| :--- | :--- | :--- | :--- |
+| `id` | `match_id` | `match_id` | `id`, `matchId`, `fixture_id` |
+| `homeTeam` | `home_team.team_name` | `home_team.team_name` / `full_name` | `home_team.name`, `home.name`, `home_team_name`, `home_name`, `teams.home.name` |
+| `awayTeam` | `away_team.team_name` | `away_team.team_name` / `full_name` | `away_team.name`, `away.name`, `away_team_name`, `away_name`, `teams.away.name` |
+| `startTimeUtc` | `match_date` (UTC) / `date_unix` | `match_date` (UTC) / `date_unix` | `kickoff`, `start_time`, `datetime`, `utc_date`, `date`+`time`, `timestamp` (sin fallback a `DateTime.now()`, UI muestra `--:--`) |
+| `leagueName` | `league.competition_name` / `league.name` | `league.league_name` | `league_name`, `competition_name`, `league` (String) |
+| `countryName` | `league.country` | `league.country` | `country.name`, `country_name`, `country` |
+| `homeScore` / `awayScore` | `score.home` / `score.away` | `score.home` / `score.away` | `scores.home_score`, `home_score`, `goals`, `result` |
+| `status` | `status_localized` (`"Scheduled"`/`"Finished"`) sobre `status` (`"incomplete"`/`"complete"`) | igual | `status.short`, `status.code`, `status` |
+| `round` | `game_week` (`"Jornada N"`) | `game_week` | `round.name`, `round`, `matchday`, `stage` |
+| `venue` | `venue.stadium_name` | `venue.name` | `stadium.name`, `venue_name`, `stadium_name` |
 
 ### Formato de respuesta de error soportado por el interceptor
 ```json
@@ -136,18 +268,22 @@ El proyecto implementa **Clean Architecture** con **Vertical Slicing por feature
 | Core / Config | `EnvConfig` | `lib/core/config/env_config.dart` | Lectura segura y validada de `FOOTBALL_API_KEY` | Completado |
 | Core / Errors | `AppException`, `ServerException`, `NetworkException`, `RateLimitException`, `AuthException` | `lib/core/errors/exceptions.dart` | Jerarquía tipada de errores (HTTP, mensaje UI y detalle técnico) | Completado |
 | Core / Network | `DioClient` | `lib/core/network/dio_client.dart` | Instancia `Dio`, timeouts 15s, Bearer auth, logging y mapeo de errores | Completado |
-| Bootstrap | `FootballMatchesApp` | `lib/main.dart` | Carga `dotenv.load(fileName: '.env')` e inyecta dependencias hacia `MatchesPage` | Completado |
-| Matches / Domain | `MatchEntity` | `lib/features/matches/domain/entities/match_entity.dart` | Entidad de partido con formato local de hora y marcador/`vs` | Completado |
-| Matches / Domain | `MatchesRepository` | `lib/features/matches/domain/repositories/matches_repository.dart` | Contrato abstracto `getMatchesByDate(DateTime date)` | Completado |
+| Bootstrap | `FootballMatchesApp` | `lib/main.dart` | Carga `dotenv.load(fileName: '.env')` e inyecta `GetMatchesByDate` y `GetMatchDetail` hacia `MatchesPage` | Completado |
+| Matches / Domain | `MatchEntity` | `lib/features/matches/domain/entities/match_entity.dart` | Entidad de partido con hora local nullable (`--:--` si falta), marcador/`vs` y soporte `INCOMPLETE` | Completado |
+| Matches / Domain | `LeaguePriority` | `lib/features/matches/domain/utils/league_priority.dart` | Ranking de prioridad de competiciones principales para cobertura multi-liga y orden visual | Completado |
+| Matches / Domain | `MatchesRepository` | `lib/features/matches/domain/repositories/matches_repository.dart` | Contrato abstracto `getMatchesByDate(DateTime date)` y `getMatchDetail(String matchId)` | Completado |
 | Matches / Domain | `GetMatchesByDate` | `lib/features/matches/domain/usecases/get_matches_by_date.dart` | Caso de uso para consultar partidos por fecha | Completado |
-| Matches / Data | `MatchModel` | `lib/features/matches/data/models/match_model.dart` | Parseo defensivo de JSON de Footballdata.io a `MatchEntity` | Completado |
-| Matches / Data | `MatchesRemoteDatasourceImpl` | `lib/features/matches/data/datasources/matches_remote_datasource.dart` | Consumo de `GET /matches/date/{YYYY-MM-DD}` mediante `DioClient` | Completado |
-| Matches / Data | `MatchesRepositoryImpl` | `lib/features/matches/data/repositories/matches_repository_impl.dart` | Implementación de `MatchesRepository` conectando el datasource remoto | Completado |
-| Matches / Presentation | `MatchesPage` | `lib/features/matches/presentation/pages/matches_page.dart` | Pantalla principal con `FutureBuilder`, agrupación por liga y selector `showDatePicker` (±30 días) | Completado |
-| Matches / Presentation | `MatchCard` | `lib/features/matches/presentation/widgets/match_card.dart` | Tarjeta de partido con equipos, marcador/`vs`, estado y hora local | Completado |
+| Matches / Domain | `GetMatchDetail` | `lib/features/matches/domain/usecases/get_match_detail.dart` | Caso de uso para consultar el detalle completo de un partido por `matchId` | Completado |
+| Matches / Data | `MatchModel` | `lib/features/matches/data/models/match_model.dart` | Parseo resiliente del esquema real de Footballdata.io v1 (`team_name`, `match_date`, `date_unix`, etc.) | Completado |
+| Matches / Data | `MatchesRemoteDatasourceImpl` | `lib/features/matches/data/datasources/matches_remote_datasource.dart` | Consumo paginado (`limit=100, page=1`) de `/matches/date/{date}`, `/leagues` y `/matches/{match_id}` con logging `debugPrint` | Completado |
+| Matches / Data | `MatchesRepositoryImpl` | `lib/features/matches/data/repositories/matches_repository_impl.dart` | Implementación de `MatchesRepository` conectando el datasource remoto para listado y detalle | Completado |
+| Matches / Presentation | `MatchesPage` | `lib/features/matches/presentation/pages/matches_page.dart` | Pantalla principal con `FutureBuilder`, agrupación ordenada por prioridad de liga, contador real, selector `showDatePicker` (±30 días) y conservación de estado tras `Navigator.pop` | Completado |
+| Matches / Presentation | `MatchCard` | `lib/features/matches/presentation/widgets/match_card.dart` | Tarjeta de partido con equipos, marcador/`vs`, hora local y navegación `Navigator.push` hacia `MatchDetailPage` | Completado |
+| Matches / Presentation | `MatchDetailPage` | `lib/features/matches/presentation/pages/match_detail_page.dart` | Pantalla de detalle con `FutureBuilder` independiente, manejo de carga/error y renderizado condicional estricto de `round` y `venue` | Completado |
 | Tests | Core & Smoke Tests | `test/widget_test.dart` | 10 pruebas unitarias/widget de `EnvConfig`, `DioClient` y arranque | Completado |
 | Tests | HU-01 Tests | `test/features/matches/matches_hu01_test.dart` | Pruebas de dominio, datos y presentación de HU-01 | Completado |
 | Tests | HU-02 Tests | `test/features/matches/matches_hu02_test.dart` | Pruebas de widget para los 4 escenarios del `DatePicker` y manejo de error | Completado |
+| Tests | HU-03 Tests | `test/features/matches/matches_hu03_test.dart` | Pruebas de dominio/datos (`GET /matches/{match_id}`), navegación, detalle completo, conservación de estado al volver y omisión condicional de `round`/`venue` | Completado |
 
 ---
 
@@ -158,12 +294,36 @@ El proyecto implementa **Clean Architecture** con **Vertical Slicing por feature
 | **Fase 0: Core & Configuración** | `pubspec.yaml`, `EnvConfig`, `exceptions.dart`, `dio_client.dart`, `main.dart` | **Completado** | `flutter analyze` (0 issues) y `flutter test` OK |
 | **HU-01** | Consulta automática de partidos del día actual agrupados por liga | **Completado** | `flutter analyze` y `matches_hu01_test.dart` OK |
 | **HU-02** | Selección de fecha mediante `DatePicker` con rango dinámico ±30 días | **Completado** | `flutter analyze` y `matches_hu02_test.dart` OK |
-| **HU-03** | Navegación (`Navigator.push`) y detalle completo del partido (`GET /matches/{match_id}`) | Pendiente | Lista para iniciar |
+| **HU-03** | Navegación (`Navigator.push`) y detalle completo del partido (`GET /matches/{match_id}`) | **Completado** | `flutter analyze` (0 issues) y `flutter test` OK |
+| **Hotfix API v1** | Parseo real (`team_name`, `match_date`/`date_unix`, `--:--`), paginación `limit=100`, cobertura multi-liga (`/leagues`) y orden por prioridad | **Completado** | `flutter analyze` (0 issues) y `flutter test` OK |
 
 ---
 
-## 6. Contexto Preparado para HU-03
+## 6. Flujo Completo de Navegación y Endpoints Consumidos
 
-Con **HU-01** y **HU-02** completadas, `MatchCard` ya expone el callback opcional `onTap` y `MatchEntity` contiene el identificador `id` del encuentro, dejando listo el vertical slice de `matches` para incorporar en **HU-03**:
-1. Extensión de `MatchesRemoteDatasource`, `MatchesRepository` y nuevo caso de uso `GetMatchDetail` consumiendo `GET /matches/{match_id}`.
-2. Nueva pantalla de detalle (`MatchDetailPage`) con `FutureBuilder` y navegación imperativa mediante `Navigator.push` desde `MatchesPage` / `MatchCard`.
+```text
+[Arranque: main.dart]
+  └─ dotenv.load('.env')
+  └─ DioClient -> MatchesRemoteDatasourceImpl -> MatchesRepositoryImpl
+       ├─ GetMatchesByDate ──┐
+       └─ GetMatchDetail ────┴─> FootballMatchesApp -> MatchesPage (Home)
+
+[Pantalla Principal: MatchesPage]
+  ├─ initState(): ejecuta GetMatchesByDate(_selectedDate = hoy)
+  │    ├─ GET /matches/date/{YYYY-MM-DD}?limit=100&page=1  (Authorization: Bearer <FOOTBALL_API_KEY>)
+  │    └─ Si hay < 3 ligas distintas: GET /leagues + GET /matches/date/{YYYY-MM-DD}?league_id={id}&limit=100&page=1
+  ├─ Selector de fecha (AppBar -> showDatePicker, rango ±30 días):
+  │    ├─ Confirmar fecha -> actualiza _selectedDate y ejecuta GET /matches/date/{YYYY-MM-DD}?limit=100&page=1
+  │    └─ Cancelar        -> conserva _selectedDate y lista actual sin nuevas peticiones
+  └─ Toque en MatchCard (onTap):
+       └─ Navigator.push(MaterialPageRoute -> MatchDetailPage(matchId: match.id))
+
+[Pantalla de Detalle: MatchDetailPage]
+  ├─ initState(): ejecuta GetMatchDetail(matchId) mediante FutureBuilder independiente
+  │    └─ GET /matches/{match_id}  (Authorization: Bearer <FOOTBALL_API_KEY>)
+  ├─ Estados: CircularProgressIndicator | Error amigable + Reintentar | Detalle completo
+  │    ├─ Equipos (local y visitante), marcador o 'vs', liga y país, fecha y hora local
+  │    └─ Renderizado condicional estricto: 'round' (Jornada) y 'venue' (Estadio) omitidos si null/vacíos
+  └─ Regreso (AppBar back / sistema -> Navigator.pop):
+       └─ Retorna a MatchesPage conservando intactos _selectedDate y la lista previamente cargada
+```

@@ -2,6 +2,7 @@ import 'package:football_matches_app/core/errors/exceptions.dart';
 import 'package:football_matches_app/features/matches/domain/entities/match_entity.dart';
 import 'package:football_matches_app/features/matches/domain/usecases/get_match_detail.dart';
 import 'package:football_matches_app/features/matches/domain/usecases/get_matches_by_date.dart';
+import 'package:football_matches_app/features/matches/domain/utils/league_priority.dart';
 import 'package:football_matches_app/features/matches/presentation/widgets/match_card.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -106,7 +107,8 @@ class _MatchesPageState extends State<MatchesPage> {
     }
   }
 
-  /// Agrupa los partidos por `leagueName` preservando el orden de aparición.
+  /// Agrupa los partidos por `leagueName`, ordena cronológicamente dentro de
+  /// cada grupo y prioriza arriba las competiciones más importantes.
   Map<String, List<MatchEntity>> _groupByLeague(List<MatchEntity> matches) {
     final grouped = <String, List<MatchEntity>>{};
     for (final match in matches) {
@@ -115,7 +117,32 @@ class _MatchesPageState extends State<MatchesPage> {
           : match.leagueName.trim();
       grouped.putIfAbsent(leagueKey, () => <MatchEntity>[]).add(match);
     }
-    return grouped;
+
+    for (final leagueMatches in grouped.values) {
+      leagueMatches.sort((MatchEntity a, MatchEntity b) {
+        final aTime = a.startTimeUtc;
+        final bTime = b.startTimeUtc;
+        if (aTime == null && bTime == null) return 0;
+        if (aTime == null) return 1;
+        if (bTime == null) return -1;
+        return aTime.compareTo(bTime);
+      });
+    }
+
+    final sortedEntries = grouped.entries.toList(growable: false)
+      ..sort(
+        (
+          MapEntry<String, List<MatchEntity>> a,
+          MapEntry<String, List<MatchEntity>> b,
+        ) => LeaguePriority.compare(
+          leagueA: a.key,
+          countryA: a.value.first.countryName,
+          leagueB: b.key,
+          countryB: b.value.first.countryName,
+        ),
+      );
+
+    return Map<String, List<MatchEntity>>.fromEntries(sortedEntries);
   }
 
   String _extractErrorMessage(Object? error) {
@@ -293,11 +320,21 @@ class _LeagueMatchesSection extends StatelessWidget {
                   ],
                 ),
               ),
-              Text(
-                '${matches.length}',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: colorScheme.secondaryContainer.withValues(alpha: 0.7),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '${matches.length} ${matches.length == 1 ? 'partido' : 'partidos'}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSecondaryContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
