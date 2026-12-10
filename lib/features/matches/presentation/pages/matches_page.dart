@@ -1,0 +1,280 @@
+import 'package:football_matches_app/core/errors/exceptions.dart';
+import 'package:football_matches_app/features/matches/domain/entities/match_entity.dart';
+import 'package:football_matches_app/features/matches/domain/usecases/get_matches_by_date.dart';
+import 'package:football_matches_app/features/matches/presentation/widgets/match_card.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Pantalla principal (`Home`) que consulta automáticamente los partidos
+/// programados para el día actual y los agrupa visualmente por liga.
+class MatchesPage extends StatefulWidget {
+  const MatchesPage({
+    super.key,
+    required this.getMatchesByDate,
+    this.initialDate,
+  });
+
+  /// Caso de uso para consultar partidos por fecha.
+  final GetMatchesByDate getMatchesByDate;
+
+  /// Fecha inicial opcional; si es `null` se utiliza la fecha actual del dispositivo.
+  final DateTime? initialDate;
+
+  @override
+  State<MatchesPage> createState() => _MatchesPageState();
+}
+
+class _MatchesPageState extends State<MatchesPage> {
+  static const String _emptyMatchesMessage =
+      'No hay partidos programados para esta fecha';
+
+  late DateTime _selectedDate;
+  late Future<List<MatchEntity>> _matchesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDate = widget.initialDate ?? DateTime.now();
+    _matchesFuture = _fetchMatches(_selectedDate);
+  }
+
+  Future<List<MatchEntity>> _fetchMatches(DateTime date) {
+    return widget.getMatchesByDate(date);
+  }
+
+  void _reloadMatches() {
+    setState(() {
+      _matchesFuture = _fetchMatches(_selectedDate);
+    });
+  }
+
+  Future<void> _onRefresh() async {
+    final future = _fetchMatches(_selectedDate);
+    setState(() {
+      _matchesFuture = future;
+    });
+    try {
+      await future;
+    } catch (_) {
+      // El estado de error se maneja y presenta en el FutureBuilder.
+    }
+  }
+
+  /// Agrupa los partidos por `leagueName` preservando el orden de aparición.
+  Map<String, List<MatchEntity>> _groupByLeague(List<MatchEntity> matches) {
+    final grouped = <String, List<MatchEntity>>{};
+    for (final match in matches) {
+      final leagueKey = match.leagueName.trim().isEmpty
+          ? 'Liga sin especificar'
+          : match.leagueName.trim();
+      grouped.putIfAbsent(leagueKey, () => <MatchEntity>[]).add(match);
+    }
+    return grouped;
+  }
+
+  String _extractErrorMessage(Object? error) {
+    if (error is AppException) {
+      return error.userMessage;
+    }
+    return 'No se pudieron cargar los partidos. Verifica tu conexión e intenta nuevamente.';
+  }
+
+  String _formatDate(DateTime date) {
+    final year = date.year.toString().padLeft(4, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '$year-$month-$day';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final formattedDate = _formatDate(_selectedDate);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Football Matches'),
+        actions: <Widget>[
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Center(
+              child: Text(
+                formattedDate,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: FutureBuilder<List<MatchEntity>>(
+        future: _matchesFuture,
+        builder: (
+          BuildContext context,
+          AsyncSnapshot<List<MatchEntity>> snapshot,
+        ) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: CircularProgressIndicator(),
+            );
+          }
+
+          if (snapshot.hasError) {
+            return _ErrorStateView(
+              message: _extractErrorMessage(snapshot.error),
+              onRetry: _reloadMatches,
+            );
+          }
+
+          final matches = snapshot.data ?? const <MatchEntity>[];
+          if (matches.isEmpty) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  _emptyMatchesMessage,
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            );
+          }
+
+          final groupedMatches = _groupByLeague(matches);
+          final entries = groupedMatches.entries.toList(growable: false);
+
+          return RefreshIndicator(
+            onRefresh: _onRefresh,
+            child: ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(top: 8, bottom: 24),
+              itemCount: entries.length,
+              itemBuilder: (BuildContext context, int index) {
+                final entry = entries[index];
+                final leagueMatches = entry.value;
+                final countryName = leagueMatches.first.countryName.trim();
+
+                return _LeagueMatchesSection(
+                  leagueName: entry.key,
+                  countryName: countryName,
+                  matches: leagueMatches,
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _LeagueMatchesSection extends StatelessWidget {
+  const _LeagueMatchesSection({
+    required this.leagueName,
+    required this.countryName,
+    required this.matches,
+  });
+
+  final String leagueName;
+  final String countryName;
+  final List<MatchEntity> matches;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+          child: Row(
+            children: <Widget>[
+              Container(
+                width: 4,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: colorScheme.primary,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      leagueName,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    if (countryName.isNotEmpty)
+                      Text(
+                        countryName,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Text(
+                '${matches.length}',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+        for (final match in matches) MatchCard(match: match),
+      ],
+    );
+  }
+}
+
+class _ErrorStateView extends StatelessWidget {
+  const _ErrorStateView({
+    required this.message,
+    required this.onRetry,
+  });
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              Icons.error_outline,
+              size: 48,
+              color: colorScheme.error,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyLarge,
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reintentar'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,17 +1,36 @@
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:football_matches_app/core/network/dio_client.dart';
+import 'package:football_matches_app/features/matches/data/datasources/matches_remote_datasource.dart';
+import 'package:football_matches_app/features/matches/data/repositories/matches_repository_impl.dart';
+import 'package:football_matches_app/features/matches/domain/usecases/get_matches_by_date.dart';
+import 'package:football_matches_app/features/matches/presentation/pages/matches_page.dart';
 import 'package:material_ui/material_ui.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await dotenv.load(fileName: '.env');
-  runApp(const FootballMatchesApp());
+
+  final dioClient = DioClient();
+  final remoteDatasource = MatchesRemoteDatasourceImpl(dioClient);
+  final repository = MatchesRepositoryImpl(remoteDatasource);
+  final getMatchesByDate = GetMatchesByDate(repository);
+
+  runApp(FootballMatchesApp(getMatchesByDate: getMatchesByDate));
 }
 
 /// Punto de entrada raíz de `football_matches_app`.
-///
-/// La pantalla inicial será reemplazada por `MatchesPage` en la fase HU-01.
 class FootballMatchesApp extends StatelessWidget {
-  const FootballMatchesApp({super.key});
+  const FootballMatchesApp({
+    super.key,
+    required this.getMatchesByDate,
+    this.initialDate,
+  });
+
+  /// Caso de uso inyectado para la pantalla inicial de partidos.
+  final GetMatchesByDate getMatchesByDate;
+
+  /// Fecha inicial opcional para pruebas o depuración.
+  final DateTime? initialDate;
 
   @override
   Widget build(BuildContext context) {
@@ -22,20 +41,9 @@ class FootballMatchesApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1B5E20)),
         useMaterial3: true,
       ),
-      home: const _CoreBootstrapPlaceholderPage(),
-    );
-  }
-}
-
-class _CoreBootstrapPlaceholderPage extends StatelessWidget {
-  const _CoreBootstrapPlaceholderPage();
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Football Matches')),
-      body: const Center(
-        child: Text('Configuración Core lista. Próximo paso: HU-01.'),
+      home: MatchesPage(
+        getMatchesByDate: getMatchesByDate,
+        initialDate: initialDate,
       ),
     );
   }

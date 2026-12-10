@@ -4,7 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:football_matches_app/core/config/env_config.dart';
 import 'package:football_matches_app/core/errors/exceptions.dart';
 import 'package:football_matches_app/core/network/dio_client.dart';
+import 'package:football_matches_app/features/matches/domain/entities/match_entity.dart';
+import 'package:football_matches_app/features/matches/domain/repositories/matches_repository.dart';
+import 'package:football_matches_app/features/matches/domain/usecases/get_matches_by_date.dart';
 import 'package:football_matches_app/main.dart';
+
+class _EmptyMatchesRepository implements MatchesRepository {
+  @override
+  Future<List<MatchEntity>> getMatchesByDate(DateTime date) async =>
+      const <MatchEntity>[];
+}
 
 class _StubAdapter implements HttpClientAdapter {
   _StubAdapter(this._handler);
@@ -210,11 +219,20 @@ void main() {
     });
   });
 
-  testWidgets('FootballMatchesApp renderiza la pantalla inicial base', (
+  testWidgets('FootballMatchesApp renderiza la pantalla inicial MatchesPage', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const FootballMatchesApp());
+    await tester.pumpWidget(
+      FootballMatchesApp(
+        getMatchesByDate: GetMatchesByDate(_EmptyMatchesRepository()),
+      ),
+    );
+    await tester.pumpAndSettle();
 
     expect(find.text('Football Matches'), findsOneWidget);
+    expect(
+      find.text('No hay partidos programados para esta fecha'),
+      findsOneWidget,
+    );
   });
 }
