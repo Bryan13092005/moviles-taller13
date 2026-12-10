@@ -4,6 +4,7 @@ import 'package:football_matches_app/features/matches/domain/usecases/get_match_
 import 'package:football_matches_app/features/matches/domain/usecases/get_matches_by_date.dart';
 import 'package:football_matches_app/features/matches/domain/utils/league_priority.dart';
 import 'package:football_matches_app/features/matches/presentation/widgets/match_card.dart';
+import 'package:football_matches_app/features/matches/presentation/widgets/team_logo.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Pantalla principal (`Home`) que consulta automáticamente los partidos
@@ -250,10 +251,17 @@ class _MatchesPageState extends State<MatchesPage> {
                 final entry = entries[index];
                 final leagueMatches = entry.value;
                 final countryName = leagueMatches.first.countryName.trim();
+                final leagueLogo = leagueMatches
+                    .map((MatchEntity m) => m.leagueLogo)
+                    .firstWhere(
+                      (String? url) => url != null && url.trim().isNotEmpty,
+                      orElse: () => null,
+                    );
 
                 return _LeagueMatchesSection(
                   leagueName: entry.key,
                   countryName: countryName,
+                  leagueLogo: leagueLogo,
                   matches: leagueMatches,
                   getMatchDetail: widget.getMatchDetail,
                 );
@@ -270,12 +278,14 @@ class _LeagueMatchesSection extends StatelessWidget {
   const _LeagueMatchesSection({
     required this.leagueName,
     required this.countryName,
+    this.leagueLogo,
     required this.matches,
     this.getMatchDetail,
   });
 
   final String leagueName;
   final String countryName;
+  final String? leagueLogo;
   final List<MatchEntity> matches;
   final GetMatchDetail? getMatchDetail;
 
@@ -291,14 +301,22 @@ class _LeagueMatchesSection extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
           child: Row(
             children: <Widget>[
-              Container(
-                width: 4,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: colorScheme.primary,
-                  borderRadius: BorderRadius.circular(2),
+              if (leagueLogo != null)
+                TeamLogo(
+                  logoUrl: leagueLogo,
+                  teamName: leagueName,
+                  size: 28,
+                  fallbackIcon: Icons.emoji_events_outlined,
+                )
+              else
+                Container(
+                  width: 4,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    color: colorScheme.primary,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(

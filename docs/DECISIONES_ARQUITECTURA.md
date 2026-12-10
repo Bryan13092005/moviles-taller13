@@ -228,6 +228,8 @@ El proyecto implementa **Clean Architecture** con **Vertical Slicing por feature
 | `id` | `match_id` | `match_id` | `id`, `matchId`, `fixture_id` |
 | `homeTeam` | `home_team.team_name` | `home_team.team_name` / `full_name` | `home_team.name`, `home.name`, `home_team_name`, `home_name`, `teams.home.name` |
 | `awayTeam` | `away_team.team_name` | `away_team.team_name` / `full_name` | `away_team.name`, `away.name`, `away_team_name`, `away_name`, `teams.away.name` |
+| `homeTeamLogo` / `awayTeamLogo` | `home_team.team_logo` / `away_team.team_logo` | `home_team.team_logo` / `away_team.team_logo` | `logo`, `crest`, `image`, `badge`, `home_team_logo`, `away_team_logo` |
+| `leagueLogo` | `league.image` | `league.league_image` | `league.logo`, `league.emblem`, `league_image`, `league_logo` |
 | `startTimeUtc` | `match_date` (UTC) / `date_unix` | `match_date` (UTC) / `date_unix` | `kickoff`, `start_time`, `datetime`, `utc_date`, `date`+`time`, `timestamp` (sin fallback a `DateTime.now()`, UI muestra `--:--`) |
 | `leagueName` | `league.competition_name` / `league.name` | `league.league_name` | `league_name`, `competition_name`, `league` (String) |
 | `countryName` | `league.country` | `league.country` | `country.name`, `country_name`, `country` |
@@ -278,7 +280,8 @@ El proyecto implementa **Clean Architecture** con **Vertical Slicing por feature
 | Matches / Data | `MatchesRemoteDatasourceImpl` | `lib/features/matches/data/datasources/matches_remote_datasource.dart` | Consumo paginado (`limit=100, page=1`) de `/matches/date/{date}`, `/leagues` y `/matches/{match_id}` con logging `debugPrint` | Completado |
 | Matches / Data | `MatchesRepositoryImpl` | `lib/features/matches/data/repositories/matches_repository_impl.dart` | Implementación de `MatchesRepository` conectando el datasource remoto para listado y detalle | Completado |
 | Matches / Presentation | `MatchesPage` | `lib/features/matches/presentation/pages/matches_page.dart` | Pantalla principal con `FutureBuilder`, agrupación ordenada por prioridad de liga, contador real, selector `showDatePicker` (±30 días) y conservación de estado tras `Navigator.pop` | Completado |
-| Matches / Presentation | `MatchCard` | `lib/features/matches/presentation/widgets/match_card.dart` | Tarjeta de partido con equipos, marcador/`vs`, hora local y navegación `Navigator.push` hacia `MatchDetailPage` | Completado |
+| Matches / Presentation | `TeamLogo` | `lib/features/matches/presentation/widgets/team_logo.dart` | Escudo reutilizable con carga por red (`Image.network`) y respaldo visual seguro ante carga/error | Completado |
+| Matches / Presentation | `MatchCard` | `lib/features/matches/presentation/widgets/match_card.dart` | Tarjeta de partido con escudos, equipos, marcador/`vs`, hora local y navegación `Navigator.push` hacia `MatchDetailPage` | Completado |
 | Matches / Presentation | `MatchDetailPage` | `lib/features/matches/presentation/pages/match_detail_page.dart` | Pantalla de detalle con `FutureBuilder` independiente, manejo de carga/error y renderizado condicional estricto de `round` y `venue` | Completado |
 | Tests | Core & Smoke Tests | `test/widget_test.dart` | 10 pruebas unitarias/widget de `EnvConfig`, `DioClient` y arranque | Completado |
 | Tests | HU-01 Tests | `test/features/matches/matches_hu01_test.dart` | Pruebas de dominio, datos y presentación de HU-01 | Completado |

@@ -209,6 +209,8 @@ void main() {
 
         expect(find.text('Arsenal FC'), findsOneWidget);
         expect(find.text('Chelsea FC'), findsOneWidget);
+        expect(find.byKey(const Key('match_detail_home_logo')), findsOneWidget);
+        expect(find.byKey(const Key('match_detail_away_logo')), findsOneWidget);
         expect(find.text('2 - 1'), findsOneWidget);
         expect(find.text('Premier League'), findsOneWidget);
         expect(find.text('England'), findsOneWidget);

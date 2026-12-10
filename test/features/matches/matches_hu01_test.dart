@@ -199,14 +199,17 @@ void main() {
           'name': 'Europe UEFA Europa League',
           'country': 'Europe',
           'competition_name': 'UEFA Europa League',
+          'image': 'https://footballdata.io/img/league/europe-uefa-europa-league.png',
         },
         'home_team': <String, dynamic>{
           'team_id': 374,
           'team_name': 'Olympique Marseille',
+          'team_logo': 'https://footballdata.io/img/team/olympique-de-marseille.png',
         },
         'away_team': <String, dynamic>{
           'team_id': 251,
           'team_name': 'Celta de Vigo',
+          'team_logo': 'https://footballdata.io/img/team/real-club-celta-de-vigo.png',
         },
         'score': <String, dynamic>{'home': 1, 'away': 1},
         'venue': <String, dynamic>{
@@ -219,6 +222,18 @@ void main() {
       expect(realApiMatch.countryName, 'Europe');
       expect(realApiMatch.homeTeam, 'Olympique Marseille');
       expect(realApiMatch.awayTeam, 'Celta de Vigo');
+      expect(
+        realApiMatch.homeTeamLogo,
+        'https://footballdata.io/img/team/olympique-de-marseille.png',
+      );
+      expect(
+        realApiMatch.awayTeamLogo,
+        'https://footballdata.io/img/team/real-club-celta-de-vigo.png',
+      );
+      expect(
+        realApiMatch.leagueLogo,
+        'https://footballdata.io/img/league/europe-uefa-europa-league.png',
+      );
       expect(realApiMatch.scoreOrVs, '1 - 1');
       expect(realApiMatch.status, 'Finished');
       expect(realApiMatch.round, 'Jornada 6');
@@ -665,6 +680,8 @@ void main() {
       expect(eplTop, lessThan(secondaryTop));
       expect(find.text('2 partidos'), findsOneWidget);
       expect(find.text('1 partido'), findsNWidgets(2));
+      expect(find.byKey(const Key('match_card_home_logo_11')), findsOneWidget);
+      expect(find.byKey(const Key('match_card_away_logo_11')), findsOneWidget);
     });
   });
 }

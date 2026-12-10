@@ -8,6 +8,9 @@ class MatchEntity {
     required this.countryName,
     required this.homeTeam,
     required this.awayTeam,
+    this.homeTeamLogo,
+    this.awayTeamLogo,
+    this.leagueLogo,
     this.homeScore,
     this.awayScore,
     required this.status,
@@ -15,7 +18,7 @@ class MatchEntity {
     bool? hasStartTime,
     this.round,
     this.venue,
-  }) : _hasStartTime = hasStartTime;
+  }) : hasStartTime = (hasStartTime ?? true) && startTimeUtc != null;
 
   /// Identificador único del partido.
   final String id;
@@ -32,6 +35,15 @@ class MatchEntity {
   /// Nombre del equipo visitante.
   final String awayTeam;
 
+  /// URL del escudo del equipo local, si está disponible.
+  final String? homeTeamLogo;
+
+  /// URL del escudo del equipo visitante, si está disponible.
+  final String? awayTeamLogo;
+
+  /// URL del logotipo de la liga o competición, si está disponible.
+  final String? leagueLogo;
+
   /// Goles del equipo local (`null` si aún no hay marcador).
   final int? homeScore;
 
@@ -44,10 +56,8 @@ class MatchEntity {
   /// Fecha y hora de inicio del partido en UTC (`null` si la API no la incluye).
   final DateTime? startTimeUtc;
 
-  final bool? _hasStartTime;
-
   /// Indica si el partido cuenta con hora de inicio válida (no solo fecha).
-  bool get hasStartTime => (_hasStartTime ?? true) && startTimeUtc != null;
+  final bool hasStartTime;
 
   /// Jornada o ronda de la competición, si aplica.
   final String? round;
@@ -135,6 +145,9 @@ class MatchEntity {
         other.countryName == countryName &&
         other.homeTeam == homeTeam &&
         other.awayTeam == awayTeam &&
+        other.homeTeamLogo == homeTeamLogo &&
+        other.awayTeamLogo == awayTeamLogo &&
+        other.leagueLogo == leagueLogo &&
         other.homeScore == homeScore &&
         other.awayScore == awayScore &&
         other.status == status &&
@@ -151,6 +164,9 @@ class MatchEntity {
     countryName,
     homeTeam,
     awayTeam,
+    homeTeamLogo,
+    awayTeamLogo,
+    leagueLogo,
     homeScore,
     awayScore,
     status,

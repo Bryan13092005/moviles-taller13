@@ -4,6 +4,7 @@ import 'package:football_matches_app/features/matches/data/datasources/matches_r
 import 'package:football_matches_app/features/matches/data/repositories/matches_repository_impl.dart';
 import 'package:football_matches_app/features/matches/domain/entities/match_entity.dart';
 import 'package:football_matches_app/features/matches/domain/usecases/get_match_detail.dart';
+import 'package:football_matches_app/features/matches/presentation/widgets/team_logo.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Pantalla de detalle completo de un partido (`GET /matches/{match_id}`).
@@ -144,6 +145,15 @@ class _MatchDetailContent extends StatelessWidget {
       _DetailInfoRow(
         key: const Key('match_detail_league'),
         icon: Icons.emoji_events_outlined,
+        leading: match.leagueLogo != null
+            ? TeamLogo(
+                key: const Key('match_detail_league_logo'),
+                logoUrl: match.leagueLogo,
+                teamName: match.leagueName,
+                size: 24,
+                fallbackIcon: Icons.emoji_events_outlined,
+              )
+            : null,
         label: 'Liga',
         value: match.leagueName,
       ),
@@ -232,18 +242,25 @@ class _MatchDetailContent extends StatelessWidget {
                     Expanded(
                       child: Column(
                         children: <Widget>[
-                          Text(
-                            'Local',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
+                          TeamLogo(
+                            key: const Key('match_detail_home_logo'),
+                            logoUrl: match.homeTeamLogo,
+                            teamName: match.homeTeam,
+                            size: 56,
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 10),
                           Text(
                             match.homeTeam,
                             textAlign: TextAlign.center,
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Local',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ],
@@ -277,18 +294,25 @@ class _MatchDetailContent extends StatelessWidget {
                     Expanded(
                       child: Column(
                         children: <Widget>[
-                          Text(
-                            'Visitante',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
+                          TeamLogo(
+                            key: const Key('match_detail_away_logo'),
+                            logoUrl: match.awayTeamLogo,
+                            teamName: match.awayTeam,
+                            size: 56,
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 10),
                           Text(
                             match.awayTeam,
                             textAlign: TextAlign.center,
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Visitante',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ],
@@ -344,11 +368,13 @@ class _DetailInfoRow extends StatelessWidget {
   const _DetailInfoRow({
     super.key,
     required this.icon,
+    this.leading,
     required this.label,
     required this.value,
   });
 
   final IconData icon;
+  final Widget? leading;
   final String label;
   final String value;
 
@@ -362,11 +388,12 @@ class _DetailInfoRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Icon(
-            icon,
-            size: 20,
-            color: colorScheme.primary,
-          ),
+          leading ??
+              Icon(
+                icon,
+                size: 20,
+                color: colorScheme.primary,
+              ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

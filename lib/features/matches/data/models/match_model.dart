@@ -9,6 +9,9 @@ class MatchModel extends MatchEntity {
     required super.countryName,
     required super.homeTeam,
     required super.awayTeam,
+    super.homeTeamLogo,
+    super.awayTeamLogo,
+    super.leagueLogo,
     super.homeScore,
     super.awayScore,
     required super.status,
@@ -128,6 +131,40 @@ class MatchModel extends MatchEntity {
       if (json['away'] is String) json['away'],
     ]) ?? 'Por definir';
 
+    final homeTeamLogo = _firstValidImageUrl(<dynamic>[
+      homeTeamMap?['team_logo'],
+      homeTeamMap?['logo'],
+      homeTeamMap?['crest'],
+      homeTeamMap?['image'],
+      homeTeamMap?['badge'],
+      json['home_team_logo'],
+      json['homeTeamLogo'],
+      json['home_logo'],
+      json['homeLogo'],
+    ]);
+
+    final awayTeamLogo = _firstValidImageUrl(<dynamic>[
+      awayTeamMap?['team_logo'],
+      awayTeamMap?['logo'],
+      awayTeamMap?['crest'],
+      awayTeamMap?['image'],
+      awayTeamMap?['badge'],
+      json['away_team_logo'],
+      json['awayTeamLogo'],
+      json['away_logo'],
+      json['awayLogo'],
+    ]);
+
+    final leagueLogo = _firstValidImageUrl(<dynamic>[
+      leagueMap?['image'],
+      leagueMap?['league_image'],
+      leagueMap?['logo'],
+      leagueMap?['emblem'],
+      json['league_image'],
+      json['league_logo'],
+      json['leagueLogo'],
+    ]);
+
     final status = _extractStatus(json);
 
     final roundMap = _asMap(json['round']);
@@ -160,6 +197,9 @@ class MatchModel extends MatchEntity {
       countryName: countryName,
       homeTeam: homeTeam,
       awayTeam: awayTeam,
+      homeTeamLogo: homeTeamLogo,
+      awayTeamLogo: awayTeamLogo,
+      leagueLogo: leagueLogo,
       homeScore: parsedScores.home,
       awayScore: parsedScores.away,
       status: status,
@@ -178,6 +218,9 @@ class MatchModel extends MatchEntity {
       'country_name': countryName,
       'home_team': homeTeam,
       'away_team': awayTeam,
+      'home_team_logo': homeTeamLogo,
+      'away_team_logo': awayTeamLogo,
+      'league_logo': leagueLogo,
       'home_score': homeScore,
       'away_score': awayScore,
       'status': status,
@@ -234,6 +277,21 @@ class MatchModel extends MatchEntity {
       if (candidate == null || candidate is Map || candidate is List) continue;
       final value = candidate.toString().trim();
       if (value.isNotEmpty && value.toLowerCase() != 'null') {
+        return value;
+      }
+    }
+    return null;
+  }
+
+  static String? _firstValidImageUrl(List<dynamic> candidates) {
+    for (final candidate in candidates) {
+      if (candidate == null || candidate is Map || candidate is List) continue;
+      final value = candidate.toString().trim();
+      if (value.isEmpty || value.toLowerCase() == 'null') continue;
+      final uri = Uri.tryParse(value);
+      if (uri != null &&
+          (uri.scheme == 'https' || uri.scheme == 'http') &&
+          uri.host.isNotEmpty) {
         return value;
       }
     }

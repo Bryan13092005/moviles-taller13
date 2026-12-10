@@ -1,6 +1,7 @@
 import 'package:football_matches_app/features/matches/domain/entities/match_entity.dart';
 import 'package:football_matches_app/features/matches/domain/usecases/get_match_detail.dart';
 import 'package:football_matches_app/features/matches/presentation/pages/match_detail_page.dart';
+import 'package:football_matches_app/features/matches/presentation/widgets/team_logo.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Tarjeta reutilizable que muestra la información resumida de un partido:
@@ -117,11 +118,18 @@ class MatchCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 8),
+                  TeamLogo(
+                    key: Key('match_card_home_logo_${match.id}'),
+                    logoUrl: match.homeTeamLogo,
+                    teamName: match.homeTeam,
+                    size: 28,
+                  ),
+                  const SizedBox(width: 10),
                   Container(
-                    constraints: const BoxConstraints(minWidth: 64),
+                    constraints: const BoxConstraints(minWidth: 58),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
+                      horizontal: 10,
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
@@ -141,7 +149,14 @@ class MatchCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
+                  TeamLogo(
+                    key: Key('match_card_away_logo_${match.id}'),
+                    logoUrl: match.awayTeamLogo,
+                    teamName: match.awayTeam,
+                    size: 28,
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       match.awayTeam,
