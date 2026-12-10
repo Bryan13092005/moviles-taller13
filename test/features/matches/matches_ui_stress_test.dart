@@ -1,5 +1,3 @@
-import 'dart:ui' show FontFeature;
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:football_matches_app/core/theme/app_theme.dart';
 import 'package:football_matches_app/features/matches/domain/entities/match_entity.dart';

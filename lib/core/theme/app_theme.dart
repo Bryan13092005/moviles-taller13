@@ -1,5 +1,3 @@
-import 'dart:ui' show FontFeature;
-
 import 'package:football_matches_app/features/matches/domain/entities/match_entity.dart';
 import 'package:material_ui/material_ui.dart';
 
