@@ -44,6 +44,11 @@ class _FakeMatchesRepository implements MatchesRepository {
     lastRequestedDate = date;
     return _handler(date);
   }
+
+  @override
+  Future<MatchEntity> getMatchDetail(String matchId) {
+    throw UnimplementedError('getMatchDetail no requerido en pruebas de HU-01');
+  }
 }
 
 void main() {

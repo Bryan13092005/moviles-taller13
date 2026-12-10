@@ -13,6 +13,11 @@ class _EmptyMatchesRepository implements MatchesRepository {
   @override
   Future<List<MatchEntity>> getMatchesByDate(DateTime date) async =>
       const <MatchEntity>[];
+
+  @override
+  Future<MatchEntity> getMatchDetail(String matchId) {
+    throw UnimplementedError('getMatchDetail no requerido en este smoke test');
+  }
 }
 
 class _StubAdapter implements HttpClientAdapter {

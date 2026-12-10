@@ -19,6 +19,11 @@ class _TrackingMatchesRepository implements MatchesRepository {
     requestedDates.add(date);
     return _handler(date);
   }
+
+  @override
+  Future<MatchEntity> getMatchDetail(String matchId) {
+    throw UnimplementedError('getMatchDetail no requerido en pruebas de HU-02');
+  }
 }
 
 String _formatDate(DateTime date) {

@@ -28,4 +28,22 @@ class MatchesRepositoryImpl implements MatchesRepository {
       );
     }
   }
+
+  @override
+  Future<MatchEntity> getMatchDetail(String matchId) async {
+    try {
+      return await _remoteDatasource.getMatchDetail(matchId);
+    } on AppException {
+      rethrow;
+    } catch (error) {
+      debugPrint(
+        '[MatchesRepositoryImpl] Error inesperado en getMatchDetail($matchId): $error',
+      );
+      throw ServerException(
+        userMessage:
+            'Ocurrió un error inesperado al cargar el detalle del partido. Intenta nuevamente.',
+        technicalDetail: 'MatchesRepositoryImpl.getMatchDetail: $error',
+      );
+    }
+  }
 }

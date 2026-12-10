@@ -1,5 +1,6 @@
 import 'package:football_matches_app/core/errors/exceptions.dart';
 import 'package:football_matches_app/features/matches/domain/entities/match_entity.dart';
+import 'package:football_matches_app/features/matches/domain/usecases/get_match_detail.dart';
 import 'package:football_matches_app/features/matches/domain/usecases/get_matches_by_date.dart';
 import 'package:football_matches_app/features/matches/presentation/widgets/match_card.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,11 +13,15 @@ class MatchesPage extends StatefulWidget {
   const MatchesPage({
     super.key,
     required this.getMatchesByDate,
+    this.getMatchDetail,
     this.initialDate,
   });
 
   /// Caso de uso para consultar partidos por fecha.
   final GetMatchesByDate getMatchesByDate;
+
+  /// Caso de uso opcional para consultar el detalle de un partido al navegar.
+  final GetMatchDetail? getMatchDetail;
 
   /// Fecha inicial opcional; si es `null` se utiliza la fecha actual del dispositivo.
   final DateTime? initialDate;
@@ -43,7 +48,12 @@ class _MatchesPageState extends State<MatchesPage> {
   }
 
   Future<List<MatchEntity>> _fetchMatches(DateTime date) {
-    return widget.getMatchesByDate(date);
+    final future = widget.getMatchesByDate(date);
+    // Registra un observador silencioso para evitar que errores inmediatos
+    // (microtask) se reporten como no capturados antes de que FutureBuilder
+    // se suscriba en el siguiente frame; future conserva su error intacto.
+    future.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return future;
   }
 
   Future<void> _selectDate() async {
@@ -218,6 +228,7 @@ class _MatchesPageState extends State<MatchesPage> {
                   leagueName: entry.key,
                   countryName: countryName,
                   matches: leagueMatches,
+                  getMatchDetail: widget.getMatchDetail,
                 );
               },
             ),
@@ -233,11 +244,13 @@ class _LeagueMatchesSection extends StatelessWidget {
     required this.leagueName,
     required this.countryName,
     required this.matches,
+    this.getMatchDetail,
   });
 
   final String leagueName;
   final String countryName;
   final List<MatchEntity> matches;
+  final GetMatchDetail? getMatchDetail;
 
   @override
   Widget build(BuildContext context) {
@@ -290,7 +303,11 @@ class _LeagueMatchesSection extends StatelessWidget {
             ],
           ),
         ),
-        for (final match in matches) MatchCard(match: match),
+        for (final match in matches)
+          MatchCard(
+            match: match,
+            getMatchDetail: getMatchDetail,
+          ),
       ],
     );
   }

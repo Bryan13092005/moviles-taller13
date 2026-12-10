@@ -7,6 +7,9 @@ import 'package:football_matches_app/features/matches/data/models/match_model.da
 abstract class MatchesRemoteDatasource {
   /// Consulta `GET /matches/date/{date}` formateando [date] como `YYYY-MM-DD`.
   Future<List<MatchModel>> getMatchesByDate(DateTime date);
+
+  /// Consulta `GET /matches/{match_id}` para obtener el detalle de un partido.
+  Future<MatchModel> getMatchDetail(String matchId);
 }
 
 /// Implementación de [MatchesRemoteDatasource] respaldada por [DioClient].
@@ -38,6 +41,39 @@ class MatchesRemoteDatasourceImpl implements MatchesRemoteDatasource {
             (Map<String, dynamic> item) => MatchModel.fromJson(item),
           )
           .toList(growable: false);
+    } on AppException {
+      rethrow;
+    } catch (error) {
+      debugPrint(
+        '[MatchesRemoteDatasource] Error parseando respuesta de $path: $error',
+      );
+      throw ServerException(
+        statusCode: response.statusCode,
+        userMessage:
+            'No se pudieron interpretar los datos recibidos del servidor.',
+        technicalDetail: 'Error de parseo en $path: $error',
+      );
+    }
+  }
+
+  @override
+  Future<MatchModel> getMatchDetail(String matchId) async {
+    final sanitizedId = matchId.trim();
+    if (sanitizedId.isEmpty) {
+      throw const ServerException(
+        statusCode: 400,
+        userMessage: 'No se pudo identificar el partido seleccionado.',
+        technicalDetail: 'getMatchDetail invocado con matchId vacío.',
+      );
+    }
+
+    final path = '/matches/${Uri.encodeComponent(sanitizedId)}';
+    final response = await _dioClient.get<dynamic>(path);
+    final payload = response.data;
+
+    try {
+      final rawMatch = _extractMatchObject(payload);
+      return MatchModel.fromJson(rawMatch);
     } on AppException {
       rethrow;
     } catch (error) {
@@ -102,20 +138,84 @@ class MatchesRemoteDatasourceImpl implements MatchesRemoteDatasource {
     );
   }
 
+  /// Extrae un objeto de partido desde `{"success": true, "data": {...}}`,
+  /// soportando envolturas anidadas (`data.match`, `data.fixture`, `data.data`)
+  /// o una lista con un único elemento.
+  static Map<String, dynamic> _extractMatchObject(dynamic payload) {
+    if (payload is Map) {
+      final normalizedPayload = _normalizeMap(payload);
+      if (normalizedPayload.containsKey('data')) {
+        final dataNode = normalizedPayload['data'];
+        if (dataNode is Map) {
+          final normalizedData = _normalizeMap(dataNode);
+          if (normalizedData.isEmpty) {
+            throw const FormatException(
+              'El nodo "data" no contiene información del partido.',
+            );
+          }
+
+          final hasDirectMatchFields =
+              normalizedData.containsKey('home_team') ||
+              normalizedData.containsKey('homeTeam') ||
+              normalizedData.containsKey('teams') ||
+              normalizedData.containsKey('id') ||
+              normalizedData.containsKey('match_id');
+
+          if (!hasDirectMatchFields) {
+            final nested =
+                normalizedData['match'] ??
+                normalizedData['fixture'] ??
+                normalizedData['data'];
+            if (nested is Map && nested.isNotEmpty) {
+              return _normalizeMap(nested);
+            }
+          }
+
+          return normalizedData;
+        }
+
+        if (dataNode is List) {
+          final items = _normalizeMapList(dataNode);
+          if (items.isNotEmpty) {
+            return items.first;
+          }
+          throw const FormatException(
+            'El nodo "data" está vacío para el partido consultado.',
+          );
+        }
+
+        throw FormatException(
+          'El nodo "data" no contiene un objeto de partido válido: ${dataNode.runtimeType}',
+        );
+      }
+
+      if (normalizedPayload.isNotEmpty) {
+        return normalizedPayload;
+      }
+    }
+
+    throw FormatException(
+      'Formato inesperado en la respuesta del servidor: ${payload.runtimeType}',
+    );
+  }
+
+  static Map<String, dynamic> _normalizeMap(Map<dynamic, dynamic> map) {
+    if (map is Map<String, dynamic>) {
+      return map;
+    }
+    return map.map(
+      (dynamic key, dynamic value) => MapEntry<String, dynamic>(
+        key.toString(),
+        value,
+      ),
+    );
+  }
+
   static List<Map<String, dynamic>> _normalizeMapList(List<dynamic> list) {
     final result = <Map<String, dynamic>>[];
     for (final item in list) {
-      if (item is Map<String, dynamic>) {
-        result.add(item);
-      } else if (item is Map) {
-        result.add(
-          item.map(
-            (dynamic key, dynamic value) => MapEntry<String, dynamic>(
-              key.toString(),
-              value,
-            ),
-          ),
-        );
+      if (item is Map) {
+        result.add(_normalizeMap(item));
       }
     }
     return result;

@@ -1,4 +1,6 @@
 import 'package:football_matches_app/features/matches/domain/entities/match_entity.dart';
+import 'package:football_matches_app/features/matches/domain/usecases/get_match_detail.dart';
+import 'package:football_matches_app/features/matches/presentation/pages/match_detail_page.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Tarjeta reutilizable que muestra la información resumida de un partido:
@@ -8,13 +10,18 @@ class MatchCard extends StatelessWidget {
     super.key,
     required this.match,
     this.onTap,
+    this.getMatchDetail,
   });
 
   /// Entidad de partido a renderizar.
   final MatchEntity match;
 
-  /// Callback opcional al tocar la tarjeta (preparado para navegación a detalle).
+  /// Callback opcional al tocar la tarjeta; si se omite, navega a [MatchDetailPage].
   final VoidCallback? onTap;
+
+  /// Caso de uso opcional reenviado a [MatchDetailPage] para reutilizar la
+  /// instancia inyectada (o facilitar pruebas).
+  final GetMatchDetail? getMatchDetail;
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +40,19 @@ class MatchCard extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onTap,
+        onTap:
+            onTap ??
+            () {
+              Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => MatchDetailPage(
+                    matchId: match.id,
+                    getMatchDetail: getMatchDetail,
+                  ),
+                ),
+              );
+            },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Column(
